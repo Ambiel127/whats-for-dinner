@@ -1,0 +1,146 @@
+# Quality Guidelines
+
+> Code quality standards for backend development.
+
+---
+
+## Overview
+
+The backend is small, single-user, and self-hosted. That does **not** lower the
+bar — it moves it. There is no monitoring, no on-call, and no staging
+environment. When something breaks in production, the only evidence is a log
+line and a backup. Correctness of the inventory and event model therefore
+matters more than feature velocity.
+
+Tooling:
+
+```bash
+npm run typecheck    # tsc --noEmit — the real gate
+npm run lint         # eslint, zero warnings
+npm test             # vitest
+docker compose config
+```
+
+`tsc --noEmit` matters because the bundler and the test runner do not
+type-check. A green build can still ship type errors.
+
+---
+
+## Forbidden Patterns
+
+| Forbidden | Why |
+|---|---|
+| `any` | Disables type checking for its whole expression |
+| `as` on request/response/provider data | Unverified assertion; parse with the shared Zod schema instead |
+| `!` non-null assertion on a DB row or payload | Turns a missing record into a crash deep in a template |
+| Template-literal SQL (`\`... ${x} ...\``) | SQL injection, even for "safe" values |
+| SQL outside `repository.ts` | Two places owning a query means one of them gets missed on a schema change |
+| Business rules in a route handler | Not unit-testable without HTTP, and invisible to other callers |
+| `db.transaction` inside a loop | Hides the real transaction boundary |
+| Summing history to derive current stock | Breaks the moment a manual correction exists (`database-guidelines.md`) |
+| Storing an OCR image, its base64, or OCR text | PRD violation, not a performance issue |
+| Persisting a provider recipe body without a recorded licence | Storage is a licensed right (`design.md` §4.2) |
+| A unit conversion between inventory and recipe units | Explicitly out of scope; show the recipe amount as reference only |
+| `console.log` | Bypasses the request logger and redaction |
+| `process.env.X` read at module scope | Bypasses `env.ts` validation; the app can boot misconfigured |
+| Auto-retrying a mutation | A retried deduction can double-deduct |
+| Polling / keep-alive timers | Defeats the sliding idle session rule (`design.md` §4.4) |
+| Auto-deleting or hiding expired inventory | The PRD requires expired items to stay visible and recommendable |
+
+---
+
+## Required Patterns
+
+- **Route handlers authenticate, parse, and delegate.** Nothing more.
+- **Services own rules and transaction boundaries.** They are the unit of test.
+- **Repositories own SQL** and map rows to `camelCase` DTOs.
+- **One transaction per user intent.** Deduction writes quantities and its event
+  together; a partial write must be impossible.
+- **Outbound responses are validated** against the shared schema in
+  development. A response that fails its own schema is a 500.
+- **Errors are typed and thrown**, never returned as `{ ok: false }`.
+- **External calls go through an adapter** implementing a local interface. The
+  service never branches on a provider name.
+- **Ids are generated server-side** (`crypto.randomUUID()`), never accepted from
+  the client for a new entity.
+- **Timestamps are generated server-side** in ISO 8601 UTC.
+- **Clock and random sources are injectable** so tests can pin them:
+
+```ts
+type Deps = { now: () => Date; newId: () => string };
+```
+
+---
+
+## Data-Integrity Rules to Test Explicitly
+
+These are the invariants the product depends on. Each one gets a test:
+
+| Invariant | Assertion |
+|---|---|
+| Deduction is atomic | A failure mid-way leaves every quantity unchanged and writes no event |
+| Stock never goes negative | Deducting more than remains clamps to the remainder and records the applied amount |
+| Undo restores exactly what moved | Undo adds back the *applied* quantity, not the requested one |
+| Undo is non-destructive | The original event row still exists with status `undone`, and a reversing event exists |
+| Manual correction leaves history intact | Correcting a quantity writes no event and does not alter prior events |
+| Zero quantity hides but does not delete | The item is absent from the list and still present with its history |
+| Recently-cooked is derived | `applied` within 14 days counts; `undone` does not; the boundary at exactly 14 days is tested |
+| No double deduction | Two identical confirm requests do not produce two applied events for one intent |
+| Expired stock stays available | An item past its expiry date still appears and can still be recommended |
+| Units are never converted | A recipe asking for `克` against stock in `个` produces a reference amount and no prefilled quantity |
+
+---
+
+## Testing Requirements
+
+Vitest. Two tiers, both required for a behaviour change:
+
+**Unit — services and pure functions, against a temporary database.**
+
+```ts
+const db = openTestDb();   // a fresh file in os.tmpdir(), migrated, deleted after
+const service = createConsumptionService(db, { now, newId });
+```
+
+- Never point a test at `DATA_DIR` or `BACKUP_DIR`; the test must not be able to
+  touch a real volume. Use a temp directory and delete it in `afterEach`.
+- Test the invariants above with explicit boundary values — expiry exactly at
+  14 days, deduct exactly the remaining amount, undo an already-undone event.
+- Pure functions (`field-parser.ts`, `ingredient-matching.ts`) get table-driven
+  tests with real label strings, full-width digits, ambiguous dates, and
+  `保质期 12个月` style durations that must **not** be parsed as a date.
+
+**Integration — the HTTP surface, via `app.inject()`.**
+
+- No port binding; Fastify's `inject` exercises routing, auth, parsing, and the
+  error handler.
+- Assert the error envelope shape for at least one case per code.
+- Assert that an unauthenticated request to every `/api/*` route returns 401.
+
+**Forbidden in tests:**
+
+- Calling a real OCR or recipe provider. **Mock the adapter**, not the network.
+- Uploading or reading a real label photo.
+- Committing a fixture database.
+- Sharing a database between test files (order-dependence makes failures
+  unreproducible).
+
+---
+
+## Code Review Checklist
+
+- [ ] No `any`, no unsafe `as`, no `!` on data from the database or a payload
+- [ ] SQL only in `repository.ts`, parameterised
+- [ ] Rules only in `service.ts`; route handlers parse and delegate
+- [ ] Each user intent is a single `db.transaction`
+- [ ] Nothing derives current stock by replaying history
+- [ ] No unit conversion between recipe and inventory units
+- [ ] Expired items are neither hidden nor excluded from recommendations
+- [ ] No image, base64, or OCR text reaches the database, disk, or a log
+- [ ] No provider content is persisted without a documented licence
+- [ ] `process.env` is read only in `env.ts`, through the Zod schema
+- [ ] Mutations are not auto-retried; nothing polls
+- [ ] Errors use the taxonomy; user-facing messages are zh-CN and actionable
+- [ ] Tests use a temp database and a mocked adapter; none reach the network
+- [ ] A schema change is a new migration file, never an edit to an applied one
+- [ ] Any new dependency is justified against the standard library

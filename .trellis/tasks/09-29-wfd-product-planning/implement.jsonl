@@ -1,0 +1,16 @@
+{"file":".trellis/spec/backend/index.md","reason":"Backend stack, three non-negotiables (current-state inventory + event history, licensed persistence, one error envelope), and deliberate deviations from common practice."}
+{"file":".trellis/spec/backend/directory-structure.md","reason":"Route/service/repository layering, module layout under src/server, and the rule that only repositories touch the database handle."}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"SQLite pragmas, the inventory/consumption schema, WAL-safe backup, migration immutability, and the transaction-per-user-intent rule."}
+{"file":".trellis/spec/backend/error-handling.md","reason":"Error taxonomy, the single API error envelope, provider-failure translation, and the rule that OCR misses must not block manual entry."}
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"Must prevent credentials, session ids, label images and OCR text from entering logs; defines the safe substitutes."}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Forbidden/required patterns, the data-integrity invariants that each require a test, and the temp-database + mocked-adapter test rules."}
+{"file":".trellis/spec/frontend/index.md","reason":"Frontend stack, the prototype-as-frontend and no-client-cache non-negotiables, and the deliberate deviations list."}
+{"file":".trellis/spec/frontend/directory-structure.md","reason":"Layout of src/web (api/screens/components/hooks), feature organization, and the rule that only api/ reads VITE_API_MODE."}
+{"file":".trellis/spec/frontend/component-guidelines.md","reason":"Component patterns, props conventions, theme.css semantic tokens, and the mobile accessibility requirements (44px targets, text-plus-colour status)."}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"Query/mutation hook patterns, query-key ownership, cache invalidation set, and browser-API cleanup (object URL revocation for label previews)."}
+{"file":".trellis/spec/frontend/state-management.md","reason":"Server/local/URL state boundaries, staleTime 0 and no service-worker API caching, and the non-polling sliding-session constraint."}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"Zod-first DTO contract shared with the backend, date-only string handling, and the mock/live interface boundary."}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Forbidden patterns, the required loading/error/empty/populated states, the must-test behaviour list, and the manual iPhone verification checklist."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Ensure OCR, inventory, recipe and recommendation data contracts stay consistent across frontend/backend."}
+{"file":".trellis/tasks/09-29-wfd-product-planning/research/ocr-strategy.md","reason":"[M5 ONLY - not needed for M0-M4] Research evidence and privacy/field-parsing requirements for the package-label OCR implementation."}
+{"file":".trellis/tasks/09-29-wfd-product-planning/research/recipe-api-rights.md","reason":"[M6 ONLY - not needed for M0-M4] Provider capability, content-rights gates, caching limits and fallback constraints for recipe integration."}

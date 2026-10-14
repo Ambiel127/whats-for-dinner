@@ -1,0 +1,16 @@
+{"file":".trellis/spec/backend/index.md","reason":"Verify the implementation honours the three non-negotiables and did not add unapproved architecture."}
+{"file":".trellis/spec/backend/directory-structure.md","reason":"Check route/service/repository layering: no SQL outside repositories, no rules in route handlers, no cross-module repository imports."}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"Review transaction boundaries, absence of history replay, migration immutability, null-last expiry ordering, and WAL-safe backup."}
+{"file":".trellis/spec/backend/error-handling.md","reason":"Verify the single error envelope, error-code coverage, provider-failure translation, and no leaked internal detail in messages."}
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"Confirm no secret, session id, label image, base64, or OCR text is logged, and that 4xx is not logged as an error."}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Check forbidden patterns, that each data-integrity invariant has a test, and that tests use a temp database and mocked adapters (no live calls)."}
+{"file":".trellis/spec/frontend/index.md","reason":"Verify the stack, prototype-as-frontend, and no-client-cache constraints were honoured."}
+{"file":".trellis/spec/frontend/directory-structure.md","reason":"Review feature organization and that only src/web/api reads VITE_API_MODE."}
+{"file":".trellis/spec/frontend/component-guidelines.md","reason":"Review responsive/accessible inventory, OCR review and deduction-confirmation flows: 44px targets, text-plus-colour status, focus visibility."}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"Check query-key ownership, the invalidation set on mutations, no effect-as-fetch, and object URL cleanup in the label capture flow."}
+{"file":".trellis/spec/frontend/state-management.md","reason":"Verify server data is not mirrored into useState, no polling or keep-alive, and no API responses cached by the service worker."}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"Review typed DTO flow: no unsafe casts on payloads, date-only strings for expiry, OCR candidates remain nullable."}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Review the four-state requirement on every screen, the must-test behaviours, and the manual iPhone checks being reported."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Review end-to-end data flow across PWA, API, database and external providers."}
+{"file":".trellis/tasks/09-29-wfd-product-planning/research/ocr-strategy.md","reason":"[M5 ONLY - not needed for M0-M4] Check OCR provider claims, privacy constraints and the editable-confirmation flow against the research evidence."}
+{"file":".trellis/tasks/09-29-wfd-product-planning/research/recipe-api-rights.md","reason":"[M6 ONLY - not needed for M0-M4] Check API integration, display/persistence rights, attribution and launch gates against official-source research."}

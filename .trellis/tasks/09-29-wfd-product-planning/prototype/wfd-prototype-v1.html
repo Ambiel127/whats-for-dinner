@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>今晚吃啥 · MVP 原型 v1</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    background: #EDEDEB;
+    padding: 40px;
+  }
+  .strip { display: flex; gap: 40px; }
+  .screen {
+    width: 390px; height: 844px; background: #FFFFFF; flex: none;
+    border-radius: 24px; overflow: hidden; display: flex; flex-direction: column;
+    border: 1px solid #DCDCDA;
+  }
+  .statusbar {
+    height: 44px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 22px; font-size: 13px; font-weight: 600; color: #1A1A1A; flex: none;
+  }
+  .navbar {
+    height: 52px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 18px; flex: none;
+  }
+  .navbar .title { font-size: 20px; font-weight: 700; color: #1A1A1A; }
+  .navbar .sub { font-size: 13px; color: #767676; }
+  .body { flex: 1; overflow: hidden; padding: 0 18px; }
+  .tabs {
+    display: flex; background: #F2F2F0; border-radius: 10px; padding: 3px; margin-bottom: 16px;
+  }
+  .tab {
+    flex: 1; text-align: center; font-size: 14px; padding: 8px 0; border-radius: 8px; color: #767676;
+  }
+  .tab.on { background: #FFFFFF; color: #1A1A1A; font-weight: 600; }
+  .card {
+    border: 1px solid #E6E6E6; border-radius: 14px; padding: 14px; margin-bottom: 12px;
+  }
+  .card.warn { border-color: #FFD8A8; background: #FFF9F0; }
+  .row { display: flex; align-items: center; justify-content: space-between; }
+  .dish { font-size: 17px; font-weight: 600; color: #1A1A1A; }
+  .meta { font-size: 13px; color: #767676; margin-top: 6px; line-height: 1.5; }
+  .badges { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .badge { font-size: 12px; padding: 3px 8px; border-radius: 6px; }
+  .b-ok { background: #EBFBEE; color: #2F9E44; }
+  .b-miss { background: #FFF5F5; color: #E03131; }
+  .b-soon { background: #FFF4E6; color: #E8590C; }
+  .b-cooked { background: #F1F3F5; color: #495057; }
+  .b-info { background: #E7F5FF; color: #1971C2; }
+  .nav {
+    height: 68px; border-top: 1px solid #E6E6E6; display: flex; align-items: center;
+    justify-content: space-around; flex: none; padding-bottom: 8px;
+  }
+  .navitem { font-size: 12px; color: #ADADAD; text-align: center; }
+  .navitem.on { color: #E8590C; font-weight: 600; }
+  .navdot { width: 20px; height: 20px; border-radius: 6px; background: #E6E6E6; margin: 0 auto 5px; }
+  .navitem.on .navdot { background: #E8590C; }
+  .btn {
+    height: 48px; border-radius: 12px; background: #E8590C; color: #FFFFFF;
+    font-size: 16px; font-weight: 600; display: flex; align-items: center;
+    justify-content: center; margin: 12px 0;
+  }
+  .btn.ghost { background: #FFFFFF; color: #1A1A1A; border: 1px solid #DCDCDA; }
+  .btn.sm { height: 36px; font-size: 14px; margin: 0; padding: 0 14px; }
+  .btn.grey { background: #F2F2F0; color: #1A1A1A; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+  .chip {
+    font-size: 14px; padding: 8px 14px; border-radius: 20px;
+    border: 1px solid #DCDCDA; color: #1A1A1A; background: #FFFFFF;
+  }
+  .chip.on { background: #FFF0E6; border-color: #E8590C; color: #E8590C; font-weight: 600; }
+  .chip.miss { border-style: dashed; color: #767676; }
+  .sect { font-size: 13px; font-weight: 600; color: #767676; margin: 18px 0 10px; }
+  .sect.first { margin-top: 0; }
+  .ing { display: flex; align-items: center; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid #F1F1EF; }
+  .ing .name { font-size: 15px; color: #1A1A1A; }
+  .ing .amt { font-size: 14px; color: #767676; }
+  .step { display: flex; gap: 12px; margin-bottom: 14px; }
+  .stepno {
+    width: 24px; height: 24px; border-radius: 12px; background: #F2F2F0; color: #495057;
+    font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; flex: none;
+  }
+  .steptext { font-size: 14px; color: #343A40; line-height: 1.6; }
+  .qty { display: flex; align-items: center; gap: 10px; }
+  .qbtn {
+    width: 32px; height: 32px; border-radius: 8px; border: 1px solid #DCDCDA; background: #FFFFFF;
+    font-size: 18px; color: #1A1A1A; display: flex; align-items: center; justify-content: center;
+  }
+  .qval { font-size: 15px; font-weight: 600; min-width: 34px; text-align: center; color: #1A1A1A; }
+  .note {
+    font-size: 12px; color: #767676; line-height: 1.6; background: #F8F9FA;
+    border-radius: 10px; padding: 10px 12px; margin-top: 12px;
+  }
+  .note.warn { background: #FFF9F0; color: #A15C00; }
+  .photo {
+    height: 200px; border-radius: 12px; background: #F2F2F0; border: 1px dashed #C9C9C6;
+    display: flex; align-items: center; justify-content: center; color: #ADADAD; font-size: 13px;
+    margin-bottom: 16px;
+  }
+  .field { margin-bottom: 14px; }
+  .label { font-size: 12px; color: #767676; margin-bottom: 6px; }
+  .input {
+    height: 44px; border: 1px solid #DCDCDA; border-radius: 10px; display: flex;
+    align-items: center; padding: 0 12px; font-size: 15px; color: #1A1A1A; background: #FFFFFF;
+  }
+  .input.hint { color: #ADADAD; border-style: dashed; }
+  .caption { font-size: 12px; color: #ADADAD; margin-bottom: 10px; }
+  .footer { padding: 12px 18px 24px; flex: none; border-top: 1px solid #F1F1EF; }
+  .stack { display: flex; gap: 10px; }
+  .stack > * { flex: 1; }
+  .pill { font-size: 12px; color: #E8590C; background: #FFF0E6; padding: 3px 8px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<div class="strip">
+
+  <!-- 1. 首页：按临期推荐 -->
+  <div class="screen">
+    <div class="statusbar"><span>9:41</span><span>5G ▮▮▮</span></div>
+    <div class="navbar">
+      <div>
+        <div class="title">今晚吃啥</div>
+        <div class="sub">库存 12 件 · 2 件临期</div>
+      </div>
+      <div class="pill">临期优先</div>
+    </div>
+    <div class="body">
+      <div class="tabs">
+        <div class="tab on">按临期推荐</div>
+        <div class="tab">选食材</div>
+      </div>
+
+      <div class="card warn">
+        <div class="row">
+          <div class="dish">蒜蓉西兰花</div>
+          <div class="badge b-soon">西兰花明天到期</div>
+        </div>
+        <div class="meta">库存齐 2/2 · 约 15 分钟</div>
+        <div class="badges">
+          <span class="badge b-ok">西兰花 有</span>
+          <span class="badge b-ok">蒜 有</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <div class="dish">番茄炒蛋</div>
+          <div class="badge b-cooked">最近做过</div>
+        </div>
+        <div class="meta">库存齐 3/3 · 番茄 2 天后到期</div>
+        <div class="badges">
+          <span class="badge b-ok">番茄 有</span>
+          <span class="badge b-ok">鸡蛋 有</span>
+          <span class="badge b-ok">葱 有</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <div class="dish">青椒土豆丝</div>
+          <div class="badge b-miss">缺 1 项</div>
+        </div>
+        <div class="meta">库存 2/3 · 土豆 5 天后到期</div>
+        <div class="badges">
+          <span class="badge b-ok">土豆 有</span>
+          <span class="badge b-ok">醋 有</span>
+          <span class="badge b-miss">青椒 缺</span>
+        </div>
+      </div>
+
+      <div class="note">到期日只用于排序，不代表食品安全判断。库存是近似状态。</div>
+    </div>
+    <div class="nav">
+      <div class="navitem on"><div class="navdot"></div>推荐</div>
+      <div class="navitem"><div class="navdot"></div>库存</div>
+      <div class="navitem"><div class="navdot"></div>做过</div>
+    </div>
+  </div>
+
+  <!-- 2. 手动选主食材 + 结果 -->
+  <div class="screen">
+    <div class="statusbar"><span>9:41</span><span>5G ▮▮▮</span></div>
+    <div class="navbar">
+      <div class="title">选主食材</div>
+      <div class="sub">已选 2 项</div>
+    </div>
+    <div class="body">
+      <div class="caption">可勾选库存以外的食材，结果会标注缺少项</div>
+      <div class="chips">
+        <div class="chip on">番茄 ×</div>
+        <div class="chip on">鸡蛋 ×</div>
+        <div class="chip">土豆</div>
+        <div class="chip">青椒</div>
+        <div class="chip">西兰花</div>
+        <div class="chip miss">五花肉（库存外）</div>
+        <div class="chip">豆腐</div>
+        <div class="chip">蒜</div>
+      </div>
+
+      <div class="sect first">完全匹配 · 2 道</div>
+      <div class="card">
+        <div class="dish">番茄炒蛋</div>
+        <div class="meta">库存齐 3/3 · 番茄 2 天后到期</div>
+        <div class="badges"><span class="badge b-cooked">最近做过</span></div>
+      </div>
+      <div class="card">
+        <div class="dish">番茄鸡蛋面</div>
+        <div class="meta">库存齐 4/4 · 番茄 2 天后到期</div>
+      </div>
+
+      <div class="sect">部分匹配 · 3 道（未命中已标出）</div>
+      <div class="card">
+        <div class="row"><div class="dish">番茄牛腩</div><div class="badge b-miss">缺 1 项</div></div>
+        <div class="meta">库存 3/4</div>
+        <div class="badges">
+          <span class="badge b-ok">番茄 有</span>
+          <span class="badge b-miss">牛腩 缺</span>
+        </div>
+      </div>
+    </div>
+    <div class="footer">
+      <div class="btn">查看全部 5 道结果</div>
+    </div>
+  </div>
+
+  <!-- 3. 菜谱详情 -->
+  <div class="screen">
+    <div class="statusbar"><span>9:41</span><span>5G ▮▮▮</span></div>
+    <div class="navbar">
+      <div class="title">番茄炒蛋</div>
+      <div class="pill">最近做过</div>
+    </div>
+    <div class="body">
+      <div class="meta" style="margin-bottom:14px">来源：示例菜谱库 · 约 15 分钟 · 2 人份</div>
+
+      <div class="sect first">用料</div>
+      <div class="ing"><span class="name">番茄</span><span class="amt">2 个 · 库存有</span></div>
+      <div class="ing"><span class="name">鸡蛋</span><span class="amt">3 个 · 库存有</span></div>
+      <div class="ing"><span class="name">葱</span><span class="amt">1 根 · 库存有</span></div>
+      <div class="ing"><span class="name">盐</span><span class="amt">适量 · 调味品不强制扣减</span></div>
+
+      <div class="sect">步骤</div>
+      <div class="step"><div class="stepno">1</div><div class="steptext">番茄去蒂切块，鸡蛋打散加少许盐。</div></div>
+      <div class="step"><div class="stepno">2</div><div class="steptext">热锅下油，鸡蛋炒至凝固盛出。</div></div>
+      <div class="step"><div class="stepno">3</div><div class="steptext">下番茄炒出汁，加少许糖和盐。</div></div>
+      <div class="step"><div class="stepno">4</div><div class="steptext">倒回鸡蛋翻炒均匀，撒葱花出锅。</div></div>
+
+      <div class="note">查看菜谱不会扣减库存。只有你确认扣减后才更新。</div>
+    </div>
+    <div class="footer">
+      <div class="stack">
+        <div class="btn ghost">加入购物清单</div>
+        <div class="btn">开始做菜</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. 扣减确认 -->
+  <div class="screen">
+    <div class="statusbar"><span>9:41</span><span>5G ▮▮▮</span></div>
+    <div class="navbar">
+      <div class="title">确认用量</div>
+      <div class="sub">番茄炒蛋</div>
+    </div>
+    <div class="body">
+      <div class="caption">默认按菜谱预填，可调整；单位不同时只作参考</div>
+
+      <div class="card">
+        <div class="row">
+          <div>
+            <div class="dish">番茄</div>
+            <div class="meta">库存 5 个 · 2 天后到期</div>
+          </div>
+          <div class="qty"><div class="qbtn">−</div><div class="qval">2</div><div class="qbtn">+</div></div>
+        </div>
+        <div class="badges"><span class="badge b-info">用完</span></div>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <div>
+            <div class="dish">鸡蛋</div>
+            <div class="meta">库存 6 个 · 无到期日</div>
+          </div>
+          <div class="qty"><div class="qbtn">−</div><div class="qval">3</div><div class="qbtn">+</div></div>
+        </div>
+        <div class="badges"><span class="badge b-info">用完</span></div>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <div>
+            <div class="dish">葱</div>
+            <div class="meta">库存 1 把 · 菜谱用量 1 根（单位不同，仅参考）</div>
+          </div>
+          <div class="qty"><div class="qbtn">−</div><div class="qval">1</div><div class="qbtn">+</div></div>
+        </div>
+      </div>
+
+      <div class="btn grey sm" style="width:100%;margin-top:4px">＋ 添加菜谱未列出、实际用到的库存</div>
+      <div class="note">确认后立即更新库存，并保留扣减记录；可随时撤销。</div>
+    </div>
+    <div class="footer">
+      <div class="btn">确认扣减</div>
+    </div>
+  </div>
+
+  <!-- 5. 库存列表 -->
+  <div class="screen">
+    <div class="statusbar"><span>9:41</span><span>5G ▮▮▮</span></div>
+    <div class="navbar">
+      <div class="title">我的库存</div>
+      <div class="sub">12 件</div>
+    </div>
+    <div class="body">
+      <div class="tabs">
+        <div class="tab on">按到期日</div>
+        <div class="tab">按食材</div>
+      </div>
+
+      <div class="card warn">
+        <div class="row">
+          <div><div class="dish">全脂牛奶</div><div class="meta">1 盒 · 已过期 2 天</div></div>
+          <div class="badge b-soon">已过期</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row">
+          <div><div class="dish">西兰花</div><div class="meta">1 颗 · 明天到期</div></div>
+          <div class="badge b-soon">明天</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row">
+          <div><div class="dish">番茄</div><div class="meta">5 个 · 2 天后到期</div></div>
+          <div class="badge b-ok">2 天</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row">
+          <div><div class="dish">鸡蛋</div><div class="meta">6 个 · 无到期日</div></div>
+          <div class="badge b-cooked">—</div>
+        </div>
+      </div>
+      <div class="note">数量归零的商品会从列表隐藏，扣减/撤销历史仍可查。</div>
+    </div>
+    <div class="footer">
+      <div class="stack">
+        <div class="btn ghost">拍照录入</div>
+        <div class="btn">手动添加</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. OCR 核对 -->
+  <div class="screen">
+    <div class="statusbar"><span>9:41</span><span>5G ▮▮▮</span></div>
+    <div class="navbar">
+      <div class="title">核对识别结果</div>
+      <div class="sub">确认前不入库</div>
+    </div>
+    <div class="body">
+      <div class="photo">包装标签照片（仅本次流程临时显示）</div>
+
+      <div class="field">
+        <div class="label">商品名</div>
+        <div class="input">全脂纯牛奶 250mL</div>
+      </div>
+      <div class="field">
+        <div class="label">生产日期（可选）</div>
+        <div class="input">2026-09-20</div>
+      </div>
+      <div class="field">
+        <div class="label">到期日</div>
+        <div class="input hint">未识别到，请手动填写</div>
+      </div>
+      <div class="field">
+        <div class="label">数量与单位</div>
+        <div class="input">1 盒</div>
+      </div>
+
+      <div class="note warn">照片会发送给 OCR 服务识别；应用不保存原图。识别不确定的字段留空由你确认。</div>
+    </div>
+    <div class="footer">
+      <div class="stack">
+        <div class="btn ghost">取消</div>
+        <div class="btn">确认并入库</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
