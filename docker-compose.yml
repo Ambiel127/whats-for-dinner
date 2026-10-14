@@ -1,0 +1,71 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # 生产镜像必须是 live：mock 会把原型内存数据带上线。
+        VITE_API_MODE: live
+    image: whats-for-dinner:latest
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      HOST: 0.0.0.0
+      DATA_DIR: /data
+      BACKUP_DIR: /backups
+      APP_USERNAME: ${APP_USERNAME:?APP_USERNAME 未设置，请先复制 .env.example 为 .env}
+      APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD 未设置，请先复制 .env.example 为 .env}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-7}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      BACKUP_AT: ${BACKUP_AT:-04:30}
+      BACKUP_KEEP: ${BACKUP_KEEP:-3}
+    volumes:
+      # 数据与备份必须是两个独立的卷：数据卷坏掉或写满时不能连备份一起带走。
+      - wfd-data:/data
+      - wfd-backups:/backups
+    networks:
+      - wfd
+    # 不对公网暴露端口；只有 Caddy 能通过网络访问 app。
+    expose:
+      - '3000'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    stop_grace_period: 30s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp' # HTTP/3
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN 未设置，请先复制 .env.example 为 .env}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - wfd-caddy-data:/data
+      - wfd-caddy-config:/config
+    networks:
+      - wfd
+
+networks:
+  wfd:
+
+volumes:
+  wfd-data:
+  wfd-backups:
+  wfd-caddy-data:
+  wfd-caddy-config:

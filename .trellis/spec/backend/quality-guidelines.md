@@ -88,6 +88,7 @@ These are the invariants the product depends on. Each one gets a test:
 | No double deduction | Two identical confirm requests do not produce two applied events for one intent |
 | Expired stock stays available | An item past its expiry date still appears and can still be recommended |
 | Units are never converted | A recipe asking for `克` against stock in `个` produces a reference amount and no prefilled quantity |
+| Session expiry slides on the wire, not only in the database | An authenticated request re-issues `wfd_session` with a fresh `Max-Age`; logout emits only the cleared cookie |
 
 ---
 
@@ -127,6 +128,45 @@ const service = createConsumptionService(db, { now, newId });
 
 ---
 
+## Common Mistakes
+
+### 1. Extending the session row without re-issuing the cookie
+
+**Symptom**: A user who opens the app every single day is still logged out on
+day 7. The server-side `sessions.expires_at` slides correctly, and an API test
+that asserts `expiresAt` in the response body passes.
+
+**Cause**: The browser deletes a cookie when its own `Max-Age` elapses,
+regardless of what the server's session row says. Renewing only the database row
+leaves the cookie's expiry frozen at login time, so the sliding window exists in
+SQLite but not in the browser.
+
+**Fix**: On every request that resolves to a valid session, re-issue the same
+cookie with a fresh `Max-Age` via `sessionCookieOptions()`. Skip the re-issue on
+`/api/auth/login` and `/api/auth/logout` — those routes write their own
+`Set-Cookie`, and two headers for one cookie name make the outcome depend on
+browser precedence.
+
+**Prevention**: The test must assert the **response header**, not the body. A
+body-only assertion cannot observe this bug — that is precisely how it shipped
+past a green suite. Renewal stays inside a real authenticated request; never add
+a timer, background job, or polling to keep a session alive.
+
+### 2. Type-aware lint rules on untyped `.mjs` scripts
+
+**Symptom**: `scripts/*.mjs` fails lint with `Unsafe call of a type that could
+not be resolved` on plain Node calls like `mkdirSync(...)`.
+
+**Cause**: Those files are outside every `tsconfig` project, so
+`projectService` cannot resolve any type for them and every value degrades to
+`any`. The `unsafe-*` rules then fire on correct code.
+
+**Fix**: `eslint.config.js` lists them in `allowDefaultProject` and turns the
+whole `@typescript-eslint/no-unsafe-*` group off for that glob. This is
+scoped to `scripts/**/*.mjs`; the rules stay on for `src/**`.
+
+---
+
 ## Code Review Checklist
 
 - [ ] No `any`, no unsafe `as`, no `!` on data from the database or a payload
@@ -140,6 +180,7 @@ const service = createConsumptionService(db, { now, newId });
 - [ ] No provider content is persisted without a documented licence
 - [ ] `process.env` is read only in `env.ts`, through the Zod schema
 - [ ] Mutations are not auto-retried; nothing polls
+- [ ] Sliding session renewal re-issues the cookie, and its test asserts the response header
 - [ ] Errors use the taxonomy; user-facing messages are zh-CN and actionable
 - [ ] Tests use a temp database and a mocked adapter; none reach the network
 - [ ] A schema change is a new migration file, never an edit to an applied one

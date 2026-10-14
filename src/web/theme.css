@@ -1,0 +1,106 @@
+@import 'tailwindcss';
+
+/*
+ * 唯一的数值来源。组件只引用语义 token（`bg-surface`、`text-ink-muted`），
+ * 禁止出现十六进制色值或魔法像素；需要新值时在这里加一行，全站同步生效。
+ *
+ * 取值来源：`.trellis/tasks/09-29-wfd-product-planning/prototype/wfd-prototype-v1.html`
+ * 的 <style> 块，以及 `.trellis/spec/frontend/component-guidelines.md` 的 token 表。
+ */
+
+@theme {
+  /* 表面 */
+  --color-canvas: #ededeb;
+  --color-surface: #ffffff;
+  --color-surface-sunken: #f2f2f0;
+  --color-surface-muted: #f8f9fa;
+  --color-border: #e6e6e6;
+  --color-border-strong: #dcdcda;
+  --color-border-subtle: #f1f1ef;
+  --color-border-dashed: #c9c9c6;
+
+  /* 文字 */
+  --color-ink: #1a1a1a;
+  --color-ink-body: #343a40;
+  --color-ink-muted: #767676;
+  --color-ink-faint: #adadad;
+  --color-ink-inverse: #ffffff;
+
+  /* 品牌 */
+  --color-brand: #e8590c;
+  --color-brand-soft: #fff0e6;
+
+  /* 语义色 —— 只表达状态，不做装饰 */
+  --color-ok: #2f9e44;
+  --color-ok-soft: #ebfbee;
+  --color-miss: #e03131;
+  --color-miss-soft: #fff5f5;
+  --color-soon: #e8590c;
+  --color-soon-soft: #fff4e6;
+  --color-warn: #a15c00;
+  --color-neutral: #495057;
+  --color-neutral-soft: #f1f3f5;
+  --color-info: #1971c2;
+  --color-info-soft: #e7f5ff;
+
+  /* 形状 */
+  --radius-card: 14px;
+  --radius-control: 12px;
+  --radius-chip: 20px;
+  --radius-badge: 6px;
+  --radius-panel: 24px;
+
+  /* 触控与间距：44px 是移动端触控目标的硬下限 */
+  --spacing-touch: 44px;
+  --spacing-touch-lg: 48px;
+
+  /* 布局 */
+  --spacing-nav: 68px;
+
+  /* 字体 */
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei',
+    'Helvetica Neue', Arial, sans-serif;
+}
+
+/* 底部安全区：iPhone 的 home indicator 会盖住贴底控件。 */
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@utility mb-safe {
+  margin-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* 移动端页面基线：真机上这几条无法用桌面模拟器代替验证。 */
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  /* 厨房里单手操作，禁止页面级橡皮筋滚动 */
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* 焦点必须可见；键盘可用性是桌面端真实使用模式 */
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

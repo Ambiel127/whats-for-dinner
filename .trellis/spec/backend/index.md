@@ -92,6 +92,25 @@ Recorded so they are not "fixed" by a future contributor:
 | No unit conversion anywhere | The PRD forbids it; mixed units are surfaced to the user as reference only |
 | Passwords from environment variables, not a user table | Single account, no registration (`design.md` §4.4) |
 | No refresh-token flow | One opaque session id cookie with sliding idle expiry is sufficient and simpler |
+| Two TypeScript installs side by side | `tsc` is `typescript@7.0.2` (the native port, type-check only) and `tsc6` is `@typescript/typescript6@6.0.2` (used for emit). `typecheck` runs `tsc`; `build:server` runs `tsc6`. Do not consolidate these into one package — see the note below |
+
+---
+
+## Related Specs
+
+### The two TypeScript binaries are deliberate
+
+`package.json` aliases both compilers, and the scripts use each for what it is good at:
+
+```jsonc
+"@typescript/native": "npm:typescript@7.0.2",              // provides `tsc`  — type-check only
+"typescript":        "npm:@typescript/typescript6@6.0.2",  // provides `tsc6` — used for emit
+```
+
+- `npm run typecheck` → `tsc -p tsconfig.server.json && tsc -p tsconfig.web.json`
+- `npm run build:server` → `tsc6 -p tsconfig.build.json && node scripts/copy-migrations.mjs`
+
+`tsconfig.base.json` sets `noEmit: true`; `tsconfig.build.json` is the only config that flips it back on. If you add a script that compiles, decide explicitly which binary it needs. `vite build` does **not** type-check, so a green build is not evidence that the types are clean — `npm run typecheck` is the gate.
 
 ---
 

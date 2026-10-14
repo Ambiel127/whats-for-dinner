@@ -1,0 +1,18 @@
+node_modules/
+dist/
+dev-dist/
+coverage/
+*.local
+
+# 运行时数据与备份：绝不进仓库。
+data/
+backups/
+
+# 部署凭据：只有 .env.example 可以提交。
+.env
+.env.*
+!.env.example
+
+*.log
+.DS_Store
+Thumbs.db

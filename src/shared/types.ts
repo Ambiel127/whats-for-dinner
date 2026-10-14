@@ -1,0 +1,26 @@
+// 由 Zod schema 派生的类型统一再导出，供 web 与 server 使用。
+// 不要在别处重复声明这些结构。
+export type {
+  ApiError,
+  LoginInput,
+  SessionResponse,
+  SessionStatus,
+  HealthResponse,
+  Ingredient,
+  InventoryItem,
+  InventoryListResponse,
+  InventoryCreateInput,
+  RecommendInput,
+  RecipeSource,
+  RecipeIngredient,
+  RecipeStep,
+  Recipe,
+  IngredientMatch,
+  RecentlyCooked,
+  Recommendation,
+  ConsumptionItem,
+  ConsumptionInput,
+  ConsumptionEvent,
+  ConsumptionHistoryResponse,
+  OcrCandidates,
+} from './schemas.js';

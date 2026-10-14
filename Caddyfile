@@ -1,0 +1,48 @@
+# Caddy 反向代理：自动申请/续期 Let's Encrypt 证书，并把所有请求转给 app。
+#
+# {$DOMAIN} 来自 compose 的 environment，见 .env.example。
+# 域名必须已经解析到这台服务器，且 80/443 对公网开放，否则证书签发会失败。
+
+{
+	# ACME 账号邮箱（可选）。填了会收到证书到期/吊销通知，不填也能签发。
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# 反向代理到 app 容器。Caddy 与 app 在同一个 compose 网络里，
+	# 因此这里用的是服务名而不是 IP。
+	reverse_proxy app:3000 {
+		# 保留客户端 IP 与协议信息；app 侧启用了 trustProxy，
+		# 会话 cookie 的 Secure 判定依赖这一点。
+		header_up X-Real-IP {remote_host}
+	}
+
+	header {
+		# 应用自身已带 helmet 的默认头；这里补充 PWA 需要的几项。
+		# X-Frame-Options 由应用层 helmet 统一设置为 DENY，这里不再重复，
+		# 避免两层写入冲突值。
+		Referrer-Policy "same-origin"
+		# 不允许浏览器猜测 MIME。
+		X-Content-Type-Options "nosniff"
+		# 该应用不需要摄像头/麦克风/定位；拒绝以缩小攻击面。
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# HSTS 由 Caddy 的自动 HTTPS 负责基础部分，这里补一年有效期。
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	log {
+		output file /var/log/caddy/access.log
+		# 默认 JSON 访问日志会带上 request.headers，其中包含 Cookie —— 会话 id 是
+		# bearer token，绝不能落盘。这里在编码前删掉敏感请求头。
+		format filter {
+			wrap json
+			fields {
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+			}
+		}
+	}
+}
