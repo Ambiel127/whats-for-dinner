@@ -208,6 +208,8 @@ export type ConsumptionInput = z.infer<typeof ConsumptionInputSchema>;
 export const ConsumptionEventSchema = z.object({
   id: z.string(),
   recipeId: z.string().nullable(),
+  /** 事件发生时的菜谱标题快照；服务端记录，历史展示不依赖菜谱仍在库。 */
+  recipeTitle: z.string().nullable(),
   status: z.enum(['applied', 'undone']),
   items: z.array(ConsumptionItemSchema),
   reversesEventId: z.string().nullable(), // 撤销事件指向被撤销的扣减

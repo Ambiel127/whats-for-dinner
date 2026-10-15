@@ -1,0 +1,8 @@
+{"file":".trellis/tasks/09-29-wfd-product-planning/prd.md","reason":"Verify every M1 acceptance criterion is observable in the running mock app, not just implemented."}
+{"file":".trellis/spec/frontend/directory-structure.md","reason":"Check feature organization, that pages do not call fetch directly, and that only src/web/api reads VITE_API_MODE."}
+{"file":".trellis/spec/frontend/component-guidelines.md","reason":"Review 44px targets, text-plus-colour status, focus visibility, and that no hex colour or magic pixel appears outside theme.css."}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"Check query-key ownership, no effect-as-fetch, and object URL cleanup in the capture/preview flow."}
+{"file":".trellis/spec/frontend/state-management.md","reason":"Verify server data is not mirrored into useState and that no API response is cached by the service worker."}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"Review typed DTO flow: no unsafe casts on payloads, date-only strings for expiry, OCR candidates remain nullable."}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Review the four-state requirement on every screen, the must-test behaviours, and that the manual iPhone checks were actually reported."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Review end-to-end data flow from mock fixtures through hooks to screens."}

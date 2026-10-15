@@ -1,0 +1,11 @@
+{"file":".trellis/tasks/09-29-wfd-product-planning/prd.md","reason":"Source requirements for inventory: per-item rows, approximate quantity, unit, optional expiry, zero-quantity hiding, manual correction semantics."}
+{"file":".trellis/tasks/09-29-wfd-product-planning/design.md","reason":"Section 4.1 inventory/history contract and the behaviour invariants M2 must implement (no adjustment events on manual correction, null-last expiry ordering)."}
+{"file":".trellis/spec/backend/index.md","reason":"Three non-negotiables: current-state inventory plus event history, licensed persistence, one error envelope."}
+{"file":".trellis/spec/backend/directory-structure.md","reason":"Route/service/repository layering and the rule that only repositories touch the database handle."}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"SQLite pragmas, inventory schema, migration immutability, null-last expiry ordering, and the transaction-per-user-intent rule."}
+{"file":".trellis/spec/backend/error-handling.md","reason":"Error taxonomy, the single API error envelope, and the ConflictError used when deleting an item that has history."}
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"Prevent credentials and session ids from entering logs; defines the safe substitutes."}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Forbidden/required patterns, the data-integrity invariants that each require a test, and the temp-database test rule."}
+{"file":".trellis/spec/frontend/directory-structure.md","reason":"Switching InventoryApi from mock to http must not require touching screens; verify the api/ boundary holds."}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"Zod-first DTO contract shared with the backend and date-only string handling for expiry dates."}
+{"file":".trellis/spec/frontend/state-management.md","reason":"Server state stays in the query cache; the inventory list must not be mirrored into local state."}

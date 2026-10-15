@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { InventoryApi } from './api/client';
+import type { InventoryApi } from './lib/client';
 
 /**
  * 屏幕测试一律走 `api.mock`，不发任何网络请求。
@@ -9,14 +9,20 @@ import type { InventoryApi } from './api/client';
  */
 
 const listMock = vi.fn<InventoryApi['list']>();
-
-vi.mock('./api', async () => {
-  const { createMockApi } = await import('./api/mock');
+const recommendMock = vi.fn<(input: { mode: 'expiring' | 'manual'; ingredientIds: string[] }) => Promise<unknown>>();
+let mockRecipeRecommend: (input: { mode: 'expiring' | 'manual'; ingredientIds: string[] }) => Promise<unknown> = () => Promise.resolve({ results: [] });
+/** 真实 mock 的库存 list（fixtures 种子数据），供需要完整行为语义的用例透传。 */
+let mockInventoryList: InventoryApi['list'] = () => Promise.resolve([]);
+vi.mock('./lib', async () => {
+  const { createMockApi } = await import('./lib/mock');
   const mock = createMockApi();
+  mockRecipeRecommend = mock.recipe.recommend;
+  mockInventoryList = mock.inventory.list;
   return {
     api: {
       ...mock,
       inventory: { ...mock.inventory, list: listMock },
+      recipe: { ...mock.recipe, recommend: recommendMock },
     },
     setUnauthorizedListener: () => {},
     errorMessage: (error: unknown) =>
@@ -25,7 +31,7 @@ vi.mock('./api', async () => {
 });
 
 const { createTestQueryClient, renderFullApp } = await import('./test-utils');
-const { api } = await import('./api');
+const { api } = await import('./lib');
 
 function renderAt(path: string) {
   return render(renderFullApp(createTestQueryClient(), path));
@@ -37,6 +43,8 @@ async function signIn(): Promise<void> {
 
 beforeEach(async () => {
   listMock.mockReset();
+  recommendMock.mockReset();
+  recommendMock.mockResolvedValue({ results: [] });
   // mock 是模块级单例，测试之间必须重置会话，否则登录态会泄漏。
   await api.auth.logout();
 });
@@ -92,17 +100,22 @@ describe('首页四态', () => {
     expect(await screen.findByText('还没有库存')).toBeInTheDocument();
   });
 
-  it('有库存时列出条目，并标出无到期日的项', async () => {
+  it('有库存时展示真实 mock 推荐的卡片流，并将库存食材标为「有」', async () => {
     await signIn();
+    // 推荐用真实 mock 实现（快照库内西兰花/鸡蛋等 seed 库存），
+    // 只有库存 list 被替换；beforeEach 里的默认空 results 不适用本例。
+    recommendMock.mockImplementation(
+      (input: { mode: 'expiring' | 'manual'; ingredientIds: string[] }) => mockRecipeRecommend(input),
+    );
     listMock.mockResolvedValue([
       {
         id: 'i1',
-        displayName: '番茄',
-        ingredientId: null,
-        quantity: 5,
-        unit: '个',
+        displayName: '西兰花',
+        ingredientId: 'ing-broccoli',
+        quantity: 1,
+        unit: '颗',
         productionDate: null,
-        expiryDate: '2026-10-16',
+        expiryDate: '2099-10-16',
         createdAt: '2026-10-14T00:00:00.000Z',
         updatedAt: '2026-10-14T00:00:00.000Z',
       },
@@ -121,17 +134,30 @@ describe('首页四态', () => {
 
     renderAt('/');
 
-    expect(await screen.findByText('番茄')).toBeInTheDocument();
-    expect(screen.getByText('6 个')).toBeInTheDocument();
-    // 状态不能只靠颜色：无到期日必须有文字标签。
-    expect(screen.getByText('无到期日')).toBeInTheDocument();
-    expect(screen.getByText(/库存 2 件/)).toBeInTheDocument();
+    // 首页是推荐结果驱动的卡片流：库存计数来自真实 list，卡片来自推荐。
+    expect(await screen.findByText(/库存 2 件/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /蒜蓉西兰花/ })).toBeInTheDocument();
+    // 状态不能只靠颜色：库存命中必须有文字标签。
+    expect(screen.getByText('西兰花 有')).toBeInTheDocument();
   });
 
-  it('请求失败时显示错误与重试按钮，而不是白屏', async () => {
+  it('推荐失败时显示错误与重试按钮，而不是白屏', async () => {
     const user = userEvent.setup();
     await signIn();
-    listMock.mockRejectedValue(new Error('网络连接失败，请检查网络后重试'));
+    listMock.mockResolvedValue([
+      {
+        id: 'i1',
+        displayName: '西兰花',
+        ingredientId: 'ing-broccoli',
+        quantity: 1,
+        unit: '颗',
+        productionDate: null,
+        expiryDate: '2099-10-16',
+        createdAt: '2026-10-14T00:00:00.000Z',
+        updatedAt: '2026-10-14T00:00:00.000Z',
+      },
+    ]);
+    recommendMock.mockRejectedValue(new Error('网络连接失败，请检查网络后重试'));
     renderAt('/');
 
     // 读操作会重试一次（指数退避约 1s），因此这里要等过重试窗口。
@@ -139,10 +165,10 @@ describe('首页四态', () => {
       await screen.findByText('网络连接失败，请检查网络后重试', {}, { timeout: 5000 }),
     ).toBeInTheDocument();
 
-    listMock.mockResolvedValue([]);
+    recommendMock.mockResolvedValue({ results: [] });
     await user.click(screen.getByRole('button', { name: '重试' }));
 
-    expect(await screen.findByText('还没有库存')).toBeInTheDocument();
+    expect(await screen.findByText('还没有可推荐的菜谱')).toBeInTheDocument();
   }, 15_000);
 });
 
@@ -151,5 +177,135 @@ describe('受保护路由', () => {
     renderAt('/');
 
     expect(await screen.findByLabelText('用户名')).toBeInTheDocument();
+  });
+});
+
+// ---------- 以下用例透传真实 mock（fixtures 种子数据）覆盖 Must-be-tested：
+// 推荐排序与缺失标注、同单位预填/异单位不预填、撤销回滚可见、过期仍显示。
+// 注意 mock 是模块级单例：确认扣减/撤销会改种子库存，用例顺序即前置条件。
+
+/** 卡片 a 是否在卡片 b 之前（排序断言用，不依赖 CSS）。 */
+function precedes(a: HTMLElement, b: HTMLElement): boolean {
+  return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+}
+
+describe('推荐排序与标注（mock 种子数据）', () => {
+  beforeEach(() => {
+    recommendMock.mockImplementation(
+      (input: { mode: 'expiring' | 'manual'; ingredientIds: string[] }) =>
+        mockRecipeRecommend(input),
+    );
+  });
+
+  it('full 在 partial 之前，缺失项有文字标注，最近做过不改变排序', async () => {
+    await signIn();
+    listMock.mockImplementation(() => mockInventoryList());
+    renderAt('/');
+
+    expect(await screen.findByText(/库存 8 件/)).toBeInTheDocument();
+    const garlicBroccoli = screen.getByRole('button', { name: /蒜蓉西兰花/ });
+    const tomatoEgg = screen.getByRole('button', { name: /番茄炒蛋/ });
+    const tomatoNoodle = screen.getByRole('button', { name: /番茄鸡蛋面/ });
+    const pepperPotato = screen.getByRole('button', { name: /青椒土豆丝/ });
+    const tomatoBeef = screen.getByRole('button', { name: /番茄牛腩/ });
+
+    // 完整匹配在前：蒜蓉西兰花、番茄炒蛋库存齐。
+    expect(precedes(garlicBroccoli, tomatoNoodle)).toBe(true);
+    expect(precedes(tomatoEgg, tomatoNoodle)).toBe(true);
+    // 部分匹配组内按最先到期天数升序：番茄牛腩（2 天）在青椒土豆丝（5 天）前。
+    expect(precedes(tomatoBeef, pepperPotato)).toBe(true);
+
+    // 缺失项不能只靠颜色：必须有「缺」文字；部分匹配卡有数量标注。
+    expect(screen.getByText('面条 缺')).toBeInTheDocument();
+    expect(screen.getByText('牛腩 缺')).toBeInTheDocument();
+    // 三个部分匹配菜谱各缺 1 项：面条、青椒、牛腩。
+    expect(screen.getAllByText('缺 1 项')).toHaveLength(3);
+
+    // 最近做过只是标记：不置顶也不消失（番茄炒蛋两天前做过）。
+    expect(screen.getByText('最近做过')).toBeInTheDocument();
+  });
+
+  it('过期商品仍出现在库存列表且有可读状态', async () => {
+    await signIn();
+    listMock.mockImplementation(() => mockInventoryList());
+    renderAt('/inventory');
+
+    expect(await screen.findByText('全脂牛奶')).toBeInTheDocument();
+    expect(screen.getByText('已过期 2 天')).toBeInTheDocument();
+    expect(screen.getByText(/1 盒 · 到期日 /)).toBeInTheDocument();
+  });
+});
+
+describe('菜谱详情与扣减确认（mock 种子数据）', () => {
+  it('详情展示完整步骤、署名与缺少标注；同单位预填、异单位不预填', async () => {
+    const user = userEvent.setup();
+    await signIn();
+    listMock.mockImplementation(() => mockInventoryList());
+    renderAt('/recipes/recipe-pepper-potato');
+
+    expect(await screen.findByText('原创菜谱')).toBeInTheDocument();
+    expect(
+      await screen.findByText('土豆去皮切丝，清水浸泡去淀粉。'),
+    ).toBeInTheDocument();
+    // 未入库食材有「缺少」文字标注（青椒未入库）。
+    expect(screen.getByText('青椒')).toBeInTheDocument();
+    expect(screen.getByText('缺少')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '做这道菜' }));
+
+    // 同单位：土豆（个/个）预填菜谱数量。
+    expect(await screen.findByLabelText('土豆 数量')).toHaveValue(2);
+    // 异单位：库存按「瓶」、菜谱按「勺」——不换算，留空，只给参考文案。
+    expect(screen.getByLabelText('陈醋 数量')).toHaveValue(null);
+    expect(screen.getByText(/菜谱用量：1 勺/)).toBeInTheDocument();
+
+    // 取消不产生任何扣减。
+    await user.click(screen.getByRole('button', { name: '取消，不扣了' }));
+    expect(
+      await screen.findByText('土豆去皮切丝，清水浸泡去淀粉。'),
+    ).toBeInTheDocument();
+    const untouched = await mockInventoryList();
+    expect(untouched.find((item) => item.displayName === '土豆')?.quantity).toBe(4);
+  });
+});
+
+describe('做菜记录与撤销（mock 种子数据）', () => {
+  it('撤销加回库存数量，原记录仍可见并标记已撤销', async () => {
+    const user = userEvent.setup();
+    await signIn();
+    listMock.mockImplementation(() => mockInventoryList());
+    renderAt('/history');
+
+    // 种子：番茄炒蛋（生效）、蒜蓉西兰花（生效）+ 一条撤销记录（徽标 ×1）。
+    expect(await screen.findByText('番茄炒蛋')).toBeInTheDocument();
+    expect(screen.getAllByText('已撤销')).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: '撤销 番茄炒蛋 的扣减' }));
+
+    // 原记录不消失，新增一条撤销记录：撤销徽标变 3 处。
+    // 撤销记录从种子 1 条变 2 条（evt-3 + 新增）。
+    expect((await screen.findAllByText(/已将上方数量加回库存/)).length === 2).toBe(true);
+    expect(screen.getAllByText('已撤销')).toHaveLength(2);
+
+    // 数量回滚：番茄 5 − 2（种子事件）之后满额加回。
+    const rolled = await mockInventoryList();
+    expect(rolled.find((item) => item.displayName === '番茄')?.quantity).toBe(7);
+  });
+
+  it('确认扣减跳回详情，扣减后的库存数量生效', async () => {
+    // 依赖上一条用例后的库存状态（番茄 7 → −2 = 5）。
+    const user = userEvent.setup();
+    await signIn();
+    listMock.mockImplementation(() => mockInventoryList());
+    renderAt('/recipes/recipe-tomato-egg/consume');
+
+    expect(await screen.findByLabelText('番茄 数量')).toHaveValue(2);
+    await user.click(screen.getByRole('button', { name: '确认扣减' }));
+
+    expect(
+      await screen.findByText('番茄去蒂切块，鸡蛋打散加少许盐。'),
+    ).toBeInTheDocument();
+    const items = await mockInventoryList();
+    expect(items.find((item) => item.displayName === '番茄')?.quantity).toBe(5);
   });
 });

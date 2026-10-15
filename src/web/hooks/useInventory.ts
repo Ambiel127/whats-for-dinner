@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { api } from '../api';
+import { api } from '../lib';
 
 /**
  * 库存列表。`staleTime: 0` 是刻意的（`design.md` §4.4）：

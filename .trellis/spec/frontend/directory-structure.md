@@ -12,11 +12,11 @@ reference, not a build target.
 
 Hard rules:
 
-- `screens/` may import from `components/`, `hooks/`, `api/`, `shared/`.
+- `screens/` may import from `components/`, `hooks/`, `lib/`, `shared/`.
 - `screens/` must **not** import from another screen.
 - `components/` must not import from `screens/` and must not call `fetch`
   directly. Data arrives through props or through a hook passed in by a screen.
-- Only `src/web/api/` knows whether data comes from mocks or the network.
+- Only `src/web/lib/` knows whether data comes from mocks or the network.
   No other file may read `import.meta.env.VITE_API_MODE`.
 
 ---
@@ -30,7 +30,7 @@ src/
 │   ├── main.tsx                  # mounts <App/>, installs providers
 │   ├── App.tsx                   # router + layout shell
 │   ├── theme.css                 # Tailwind v4 @theme — the ONLY token source
-│   ├── api/
+│   ├── lib/
 │   │   ├── client.ts             # interfaces: AuthApi, InventoryApi, RecipeApi, ConsumptionApi, OcrApi
 │   │   ├── http.ts               # same-origin JSON implementation
 │   │   ├── mock.ts               # in-memory implementation for prototype work
@@ -101,7 +101,7 @@ export function InventoryListScreen() {
 | Hook file | `camelCase.ts`, matches the exported hook | `useInventory.ts` |
 | Screen component | `<Feature><Role>Screen` | `InventoryFormScreen` |
 | Any other TS module | `kebab-case.ts` | `parse-expiry.ts` |
-| Directory | `kebab-case` | `src/web/api/` |
+| Directory | `kebab-case` | `src/web/lib/` |
 | Route path constant | `SCREAMING_SNAKE` | `ROUTES.recipeDetail` |
 | Test file | same name + `.test.ts(x)`, next to the subject | `useInventory.test.ts` |
 

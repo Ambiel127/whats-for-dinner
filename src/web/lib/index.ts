@@ -1,6 +1,6 @@
-import { httpApi } from './http.js';
-import { createMockApi } from './mock.js';
-import { setUnauthorizedListener, type ApiClient } from './client.js';
+import { httpApi } from './http';
+import { createMockApi } from './mock';
+import { setUnauthorizedListener, type ApiClient } from './client';
 
 /**
  * 唯一允许读取 `VITE_API_MODE` 的地方。
@@ -14,5 +14,5 @@ const mode = import.meta.env?.VITE_API_MODE ?? 'mock';
 export const api: ApiClient = mode === 'live' ? httpApi : createMockApi();
 
 export { setUnauthorizedListener };
-export type { ApiClient } from './client.js';
-export { ApiRequestError, errorMessage } from './client.js';
+export type { ApiClient } from './client';
+export { ApiRequestError, errorMessage } from './client';

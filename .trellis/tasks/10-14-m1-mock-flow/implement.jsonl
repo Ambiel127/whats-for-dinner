@@ -1,0 +1,10 @@
+{"file":".trellis/tasks/09-29-wfd-product-planning/prd.md","reason":"Source requirements: the interaction loop, four-state requirement, and the acceptance criteria M1 must make clickable."}
+{"file":".trellis/tasks/09-29-wfd-product-planning/design.md","reason":"Approved stack and the prototype-as-frontend decision (section 2.1) that M1 implements by splitting the static prototype into real components."}
+{"file":".trellis/spec/frontend/index.md","reason":"Frontend stack, the prototype-as-frontend and no-client-cache non-negotiables, and the deliberate deviations list."}
+{"file":".trellis/spec/frontend/directory-structure.md","reason":"Layout of src/web (api/screens/components/hooks) and the rule that only api/ reads VITE_API_MODE."}
+{"file":".trellis/spec/frontend/component-guidelines.md","reason":"Component patterns, props conventions, theme.css semantic tokens, and mobile a11y (44px targets, text-plus-colour status)."}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"Query/mutation hook patterns, query-key ownership, cache invalidation set, and object URL cleanup for label previews."}
+{"file":".trellis/spec/frontend/state-management.md","reason":"Server/local/URL state boundaries, staleTime 0, no service-worker API caching, and the non-polling sliding-session constraint."}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"Zod-first DTO contract, date-only string handling, and the mock/live interface boundary M1 must satisfy."}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Forbidden patterns, the required loading/error/empty/populated states, the must-test behaviour list, and the manual iPhone checklist."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Keep inventory, recipe, recommendation and consumption contracts consistent between mock and the future http implementation."}

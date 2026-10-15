@@ -1,0 +1,11 @@
+{"file":".trellis/tasks/09-29-wfd-product-planning/prd.md","reason":"Source requirements for recommendation: two entry points, full-match priority, partial-match labelling, expiry ordering, 14-day recently-cooked."}
+{"file":".trellis/tasks/09-29-wfd-product-planning/design.md","reason":"Section 4.2 recipe/recommendation contract, the RecipeSource boundary, and the rule that recipe content rights gate persistence."}
+{"file":".trellis/spec/backend/index.md","reason":"Three non-negotiables, especially licensed persistence: only local original or clearly licensed recipe content may be stored."}
+{"file":".trellis/spec/backend/directory-structure.md","reason":"Module layout under src/server and the rule that the service layer must not branch on provider name."}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"Recipe table shape, migration immutability, and the rule that no provider payload columns are reserved."}
+{"file":".trellis/spec/backend/error-handling.md","reason":"Provider-failure translation and the single error envelope for recommendation endpoints."}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Forbidden/required patterns and the data-integrity invariants that each require a test."}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"Query-key ownership for recommendations and the invalidation set that keeps them consistent with inventory."}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"Recommendation DTO shape: matchKind, have/missing ingredient lists, nullable expiry, recentlyCooked flag."}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Four-state requirement and the must-test list covering ranking, missing labels and the recently-cooked marker."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Keep the normalized ingredient mapping consistent between inventory rows and recipe ingredient rows."}

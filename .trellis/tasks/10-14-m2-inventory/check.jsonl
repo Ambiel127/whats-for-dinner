@@ -1,0 +1,7 @@
+{"file":".trellis/tasks/09-29-wfd-product-planning/prd.md","reason":"Verify each M2 acceptance criterion: independent batches, nullable expiry, zero-quantity hiding with history retained, manual correction not rewriting history."}
+{"file":".trellis/spec/backend/directory-structure.md","reason":"Check that no SQL lives outside repositories and no business rule lives in a route handler."}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"Review migration immutability (applied files unmodified), CHECK constraints, indexes, and null-last ordering in SQL."}
+{"file":".trellis/spec/backend/error-handling.md","reason":"Verify the single error envelope, correct status codes, and no leaked internal detail in messages."}
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"Confirm no secret or session id is logged and that 4xx is not logged as an error."}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Check forbidden patterns and that tests use a temp database, never the production mount path."}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"Review that the http implementation returns the same DTO shape the mock did, with no unsafe casts."}

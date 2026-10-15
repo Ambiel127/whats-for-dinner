@@ -1,8 +1,8 @@
 {
   "id": "wfd-product-planning",
   "name": "wfd-product-planning",
-  "title": "梳理今晚吃啥产品需求与技术方案",
-  "description": "Based on the wfd初探 session, converge product requirements and then choose a suitable technical approach for the What’s for Dinner project.",
+  "title": "今晚吃啥：产品需求、技术方案与里程碑地图（伞形任务）",
+  "description": "伞形任务：持有 PRD、技术方案、里程碑地图、跨子任务验收标准与最终集成评审。M0 已在本任务内交付并提交（6c1a204）；M1-M4 为独立子任务，M5/M6 待前置门槛满足后创建。本任务不直接实现功能。",
   "status": "in_progress",
   "dev_type": null,
   "scope": null,
@@ -18,7 +18,12 @@
   "commit": null,
   "pr_url": null,
   "subtasks": [],
-  "children": [],
+  "children": [
+    "10-14-m1-mock-flow",
+    "10-14-m2-inventory",
+    "10-14-m3-recipes-recommend",
+    "10-14-m4-consumption"
+  ],
   "parent": null,
   "relatedFiles": [],
   "notes": "",

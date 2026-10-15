@@ -4,13 +4,14 @@ import {
   ConsumptionEventSchema,
   ConsumptionHistoryResponseSchema,
   HealthResponseSchema,
+  IngredientSchema,
   InventoryItemSchema,
   InventoryListResponseSchema,
   RecipeSchema,
   RecommendationSchema,
   SessionResponseSchema,
-} from '../../shared/schemas.js';
-import { ApiRequestError, notifyUnauthorized, type ApiClient, type RecommendResult } from './client.js';
+} from '../../shared/schemas';
+import { ApiRequestError, notifyUnauthorized, type ApiClient, type RecommendResult } from './client';
 
 /**
  * 同源 JSON 实现。
@@ -98,6 +99,10 @@ export const httpApi = {
       }),
     logout: () => request('/api/auth/logout', SessionResponseSchema, { method: 'POST' }),
     session: () => request('/api/auth/session', SessionResponseSchema),
+  },
+
+  ingredients: {
+    list: () => request('/api/ingredients', z.array(IngredientSchema)),
   },
 
   inventory: {

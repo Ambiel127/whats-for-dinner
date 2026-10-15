@@ -2,6 +2,7 @@ import type {
   ConsumptionEvent,
   ConsumptionInput,
   HealthResponse,
+  Ingredient,
   InventoryCreateInput,
   InventoryItem,
   OcrCandidates,
@@ -9,7 +10,7 @@ import type {
   RecommendInput,
   Recommendation,
   SessionResponse,
-} from '../../shared/types.js';
+} from '../../shared/types';
 
 /**
  * 数据访问契约。`mock.ts` 与 `http.ts` 都必须 `satisfies ApiClient`，
@@ -28,6 +29,11 @@ export interface AuthApi {
   login(input: { username: string; password: string }): Promise<SessionResponse>;
   logout(): Promise<SessionResponse>;
   session(): Promise<SessionResponse>;
+}
+
+export interface IngredientApi {
+  /** 规范化食材目录：推荐页的手动多选选项来自这里（含库存外食材）。 */
+  list(): Promise<Ingredient[]>;
 }
 
 export interface InventoryApi {
@@ -57,6 +63,7 @@ export interface SystemApi {
 
 export type ApiClient = {
   auth: AuthApi;
+  ingredients: IngredientApi;
   inventory: InventoryApi;
   recipe: RecipeApi;
   consumption: ConsumptionApi;

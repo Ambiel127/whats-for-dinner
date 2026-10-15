@@ -1,0 +1,8 @@
+{"file":".trellis/tasks/09-29-wfd-product-planning/prd.md","reason":"Verify each M4 acceptance criterion: explicit confirmation, unit non-conversion, undo restoring stock, recently-cooked cancellation, end-to-end chain."}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"Review transaction boundaries, that no history row is deleted, and that manual corrections are never overwritten by replay."}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Confirm every data-integrity invariant has a test and that tests use a temp database, never live providers."}
+{"file":".trellis/spec/backend/error-handling.md","reason":"Verify the single error envelope and correct status codes for duplicate or conflicting submissions."}
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"Confirm no secret or session id is logged and that 4xx is not logged as an error."}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"Check that mutations do not auto-retry and that the invalidation set is complete after confirm and undo."}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Review the four states, the must-test behaviours, and that desktop plus iPhone/Android checks were reported."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Review the end-to-end deduction data flow and that undo does not resurrect stale derived state."}

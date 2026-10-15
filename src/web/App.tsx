@@ -1,15 +1,20 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Navigate, Route, Routes, useLocation } from 'react-router';
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router';
 import type { ReactNode } from 'react';
 import { LoginScreen } from './screens/auth/LoginScreen';
 import { HomeScreen } from './screens/home/HomeScreen';
-import {
-  HistoryScreen,
-  InventoryScreen,
-  RecommendScreen,
-} from './screens/placeholder/PlaceholderScreens';
+import { ConsumeConfirmScreen } from './screens/consume/ConsumeConfirmScreen';
+import { ConsumeHistoryScreen } from './screens/consume/ConsumeHistoryScreen';
+import { InventoryFormScreen } from './screens/inventory/InventoryFormScreen';
+import { InventoryListScreen } from './screens/inventory/InventoryListScreen';
+import { RecipeDetailScreen } from './screens/recipes/RecipeDetailScreen';
+import { RecommendScreen } from './screens/placeholder/PlaceholderScreens';
 import { SessionProvider, useSession } from './hooks/useSession';
-import { ROUTES } from './routes';
+import {
+  CONSUME_CONFIRM_PATTERN,
+  RECIPE_DETAIL_PATTERN,
+  ROUTES,
+} from './routes';
 
 /**
  * `staleTime: 0` + 读操作 `retry: 1` 是项目级默认（`design.md` §4.4）：
@@ -36,6 +41,17 @@ export function createQueryClient(): QueryClient {
 }
 
 const defaultQueryClient = createQueryClient();
+
+/** 路径参数 → 屏幕 props 的唯一转接点；无 id 时回首页而不是白屏。 */
+function RecipeDetailRoute() {
+  const { id } = useParams();
+  return id ? <RecipeDetailScreen recipeId={id} /> : <Navigate to={ROUTES.home} replace />;
+}
+
+function ConsumeConfirmRoute() {
+  const { id } = useParams();
+  return id ? <ConsumeConfirmScreen recipeId={id} /> : <Navigate to={ROUTES.home} replace />;
+}
 
 export function RequireSession({ children }: { children: ReactNode }) {
   const { status } = useSession();
@@ -91,7 +107,31 @@ export function AppRoutes() {
         path={ROUTES.inventory}
         element={
           <RequireSession>
-            <InventoryScreen />
+            <InventoryListScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path={ROUTES.inventoryNew}
+        element={
+          <RequireSession>
+            <InventoryFormScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path={RECIPE_DETAIL_PATTERN}
+        element={
+          <RequireSession>
+            <RecipeDetailRoute />
+          </RequireSession>
+        }
+      />
+      <Route
+        path={CONSUME_CONFIRM_PATTERN}
+        element={
+          <RequireSession>
+            <ConsumeConfirmRoute />
           </RequireSession>
         }
       />
@@ -99,7 +139,7 @@ export function AppRoutes() {
         path={ROUTES.history}
         element={
           <RequireSession>
-            <HistoryScreen />
+            <ConsumeHistoryScreen />
           </RequireSession>
         }
       />

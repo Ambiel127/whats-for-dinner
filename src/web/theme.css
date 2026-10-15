@@ -38,6 +38,8 @@
   --color-soon: #e8590c;
   --color-soon-soft: #fff4e6;
   --color-warn: #a15c00;
+  --color-warn-soft: #fff9f0;
+  --color-warn-border: #ffd8a8;
   --color-neutral: #495057;
   --color-neutral-soft: #f1f3f5;
   --color-info: #1971c2;
@@ -56,6 +58,8 @@
 
   /* 布局 */
   --spacing-nav: 68px;
+
+  /* 卡片高亮：临期/告警卡片的描边与底色（原型 `.card.warn`） */
 
   /* 字体 */
   --font-sans:

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, setUnauthorizedListener } from '../api';
+import { api, setUnauthorizedListener } from '../lib';
 
 /**
  * 会话状态是全局的唯一一件事（`.trellis/spec/frontend/state-management.md`）。
@@ -57,7 +57,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       : data.status === 'authenticated'
         ? { status: 'authenticated', username: data.username ?? '' }
         : { status: 'anonymous', username: null };
-
     return {
       ...base,
       error,
@@ -74,9 +73,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         await queryClient.invalidateQueries();
       },
       logout: async () => {
-        await api.auth.logout();
-        queryClient.clear();
-        await queryClient.invalidateQueries({ queryKey: ['session'] });
+        setError(null);
+        // 先服务端登出；失败也继续本地登出，避免用户卡在「看起来已退出但 cookie 还在」。
+        try {
+          await api.auth.logout();
+        } catch {
+          // 忽略：本地状态必须翻转。
+        }
+        // 不能用 queryClient.clear()：它会把仍挂载着的 session 查询从
+        // 缓存中移除，之后没有活跃观察者，UI 不会重渲染并跳回登录页。
+        // 直接写入 anonymous 再让其余查询失效。
+        queryClient.setQueryData(['session'], {
+          status: 'anonymous' as const,
+          username: null,
+          expiresAt: null,
+        });
+        // 让其余依赖会话的查询（库存/推荐）重新取数。
+        await queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'session' });
       },
     };
   }, [sessionQuery.data, error, queryClient]);
