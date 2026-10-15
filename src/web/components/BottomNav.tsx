@@ -2,13 +2,14 @@ import { NavLink } from 'react-router';
 import { ROUTES } from '../routes';
 
 /**
- * 底部导航。三个入口，每个触控目标都 ≥ 44px，
+ * 底部导航。四个入口，每个触控目标都 ≥ 44px，
  * 并用 `pb-safe` 让内容避开 iPhone 的 home indicator。
  */
 const ITEMS = [
   { to: ROUTES.home, label: '首页' },
   { to: ROUTES.inventory, label: '库存' },
   { to: ROUTES.history, label: '做过' },
+  { to: ROUTES.profile, label: '我的' },
 ] as const;
 
 export function BottomNav() {

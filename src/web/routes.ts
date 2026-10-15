@@ -9,6 +9,7 @@ export const ROUTES = {
   inventory: '/inventory',
   inventoryNew: '/inventory/new',
   history: '/history',
+  profile: '/profile',
 } as const;
 
 export type RoutePath = (typeof ROUTES)[keyof typeof ROUTES];

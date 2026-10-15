@@ -6,7 +6,6 @@ import { RecipeCard } from '../../components/RecipeCard';
 import { SegmentedTabs } from '../../components/SegmentedTabs';
 import { useInventory } from '../../hooks/useInventory';
 import { useRecommendations } from '../../hooks/useRecommendations';
-import { useSession } from '../../hooks/useSession';
 import { errorMessage } from '../../lib';
 import { ROUTES } from '../../routes';
 
@@ -18,7 +17,6 @@ import { ROUTES } from '../../routes';
  */
 export function HomeScreen() {
   const navigate = useNavigate();
-  const { username, logout } = useSession();
   const inventory = useInventory();
   const recommendations = useRecommendations('expiring', []);
 
@@ -27,18 +25,7 @@ export function HomeScreen() {
   return (
     <AppShell
       title="今晚吃啥"
-      subtitle={
-        inventory.isPending ? '库存加载中…' : `库存 ${itemCount} 件${username ? ` · ${username}` : ''}`
-      }
-      action={
-        <button
-          type="button"
-          onClick={() => void logout()}
-          className="h-touch flex-none rounded-control border border-border-strong bg-surface px-3 text-[14px] text-ink"
-        >
-          退出
-        </button>
-      }
+      subtitle={inventory.isPending ? '库存加载中…' : `库存 ${itemCount} 件`}
     >
       <SegmentedTabs
         ariaLabel="推荐方式"

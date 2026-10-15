@@ -9,6 +9,7 @@ import { InventoryFormScreen } from './screens/inventory/InventoryFormScreen';
 import { InventoryListScreen } from './screens/inventory/InventoryListScreen';
 import { RecipeDetailScreen } from './screens/recipes/RecipeDetailScreen';
 import { RecommendScreen } from './screens/placeholder/PlaceholderScreens';
+import { ProfileScreen } from './screens/profile/ProfileScreen';
 import { SessionProvider, useSession } from './hooks/useSession';
 import {
   CONSUME_CONFIRM_PATTERN,
@@ -140,6 +141,14 @@ export function AppRoutes() {
         element={
           <RequireSession>
             <ConsumeHistoryScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path={ROUTES.profile}
+        element={
+          <RequireSession>
+            <ProfileScreen />
           </RequireSession>
         }
       />

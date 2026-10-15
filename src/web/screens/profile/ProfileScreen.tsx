@@ -1,0 +1,58 @@
+import { useSession } from '../../hooks/useSession';
+import { AppShell } from '../../components/AppShell';
+
+/**
+ * 「我的」：账号信息与会话管理的唯一入口。
+ *
+ * 退出登录是低频操作，不该占据首页头部的黄金位置；账号相关内容
+ * （用户名、会话到期时间）集中在这里。常用食材/单位管理（M2）、
+ * 备份状态等信息后续也落在这一页。
+ */
+export function ProfileScreen() {
+  const { username, logout } = useSession();
+
+  return (
+    <AppShell title="我的">
+      {/* 账号信息卡 */}
+      <section className="rounded-card border border-border bg-surface p-4">
+        <div className="flex items-center gap-3">
+          <div
+            aria-hidden="true"
+            className="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-brand-soft text-[20px] font-bold text-brand"
+          >
+            {(username ?? '？').slice(0, 1).toUpperCase()}
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-[16px] font-semibold text-ink">{username ?? '未登录'}</p>
+            <p className="mt-0.5 text-[12px] text-ink-muted">单账号登录 · 无注册</p>
+          </div>
+        </div>
+      </section>
+
+      {/* 会话说明 */}
+      <section className="mt-3 rounded-card border border-border bg-surface p-4">
+        <h2 className="text-[14px] font-semibold text-ink">登录状态</h2>
+        <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">
+          登录会话在持续使用时自动续期；连续 7 天不使用后需要重新登录。
+        </p>
+      </section>
+
+      {/* 常用食材 / 单位管理（M2 落地后开放） */}
+      <section className="mt-3 rounded-card border border-border bg-surface p-4">
+        <h2 className="text-[14px] font-semibold text-ink">常用食材与单位</h2>
+        <p className="mt-1 text-[13px] leading-relaxed text-ink-faint">即将开放（v1.0 后续版本）</p>
+      </section>
+
+      {/* 退出：底部大按钮，单手可达；登录可恢复，无需二次确认 */}
+      <div className="mt-6">
+        <button
+          type="button"
+          onClick={() => void logout()}
+          className="h-touch-lg w-full rounded-control border border-border-strong bg-surface text-[15px] font-semibold text-ink"
+        >
+          退出登录
+        </button>
+      </div>
+    </AppShell>
+  );
+}
