@@ -15,6 +15,10 @@ const webRoot = resolve(repoRoot, 'src/web');
 export default defineConfig({
   root: webRoot,
 
+  // 环境变量统一放仓库根目录的 `.env`；不设 envDir 时 vite 会在 root
+  // （src/web）下找，导致 APP_*/VITE_* 全部读不到。
+  envDir: repoRoot,
+
   plugins: [
     react(),
     tailwindcss(),

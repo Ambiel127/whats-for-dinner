@@ -38,7 +38,7 @@ function renderAt(path: string) {
 }
 
 async function signIn(): Promise<void> {
-  await api.auth.login({ username: 'admin', password: 'dev-password' });
+  await api.auth.login({ username: 'admin', password: 'admin123' });
 }
 
 beforeEach(async () => {
@@ -56,7 +56,7 @@ describe('登录页', () => {
     renderAt('/login');
 
     await user.type(screen.getByLabelText('用户名'), 'admin');
-    await user.type(screen.getByLabelText('密码'), 'dev-password');
+    await user.type(screen.getByLabelText('密码'), 'admin123');
     await user.click(screen.getByRole('button', { name: '登录' }));
 
     expect(await screen.findByRole('heading', { name: '今晚吃啥' })).toBeInTheDocument();

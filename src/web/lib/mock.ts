@@ -30,8 +30,10 @@ import {
  * 撤销——但持久化与完整业务规则属于 M2–M4 的后端。
  */
 
-const DEFAULT_USERNAME = 'admin';
-const DEFAULT_PASSWORD = 'dev-password';
+// mock 账密从环境变量读取（与 `.env` 同名变量 APP_USERNAME/APP_PASSWORD 对应，
+// 前缀 VITE_ 是 vite 注入前端的必要条件）；未配置时回退到开发默认值。
+const MOCK_USERNAME = import.meta.env?.VITE_MOCK_USERNAME ?? 'admin';
+const MOCK_PASSWORD = import.meta.env?.VITE_MOCK_PASSWORD ?? 'dev-password';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** 「最近做过」标记固定保留 14 天（prd.md）。 */
 const RECENTLY_COOKED_MS = 14 * 24 * 60 * 60 * 1000;
@@ -144,7 +146,7 @@ export function createMockApi() {
   const api = {
     auth: {
       login: async (input: { username: string; password: string }) => {
-        if (input.username !== DEFAULT_USERNAME || input.password !== DEFAULT_PASSWORD) {
+        if (input.username !== MOCK_USERNAME || input.password !== MOCK_PASSWORD) {
           throw new ApiRequestError('unauthorized', '用户名或密码不正确', 401);
         }
         state.session = {
