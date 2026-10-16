@@ -22,6 +22,10 @@ export const UnitSchema = z.string().min(1).max(16);
 /** 完整 ISO 8601 UTC 时间戳，形如 `2026-10-14T08:00:00.000Z`。 */
 export const IsoTimestamp = z.iso.datetime();
 
+/** 路径参数 `:id`。两个模块（库存、常用食材）共用同一个形状。 */
+export const IdParamSchema = z.object({ id: z.string().min(1) });
+export type IdParam = z.infer<typeof IdParamSchema>;
+
 // ---------- 错误信封 ----------
 
 export const ApiErrorCodeSchema = z.enum([
@@ -116,6 +120,59 @@ export const InventoryCreateInputSchema = z.object({
   expiryDate: IsoDate.nullable().optional(),
 });
 export type InventoryCreateInput = z.infer<typeof InventoryCreateInputSchema>;
+
+/**
+ * 手动更正库存：纯 UPDATE，不产生任何事件（`design.md` §4.1 不变量 1）。
+ * 与创建不同，`quantity` 允许为 0——归零是合法操作（归零后从当前列表隐藏）。
+ * 所有字段可选，但至少提供一项，否则是一次空操作。
+ */
+export const InventoryUpdateInputSchema = z
+  .object({
+    displayName: z
+      .string()
+      .min(1, { error: '请输入商品名称' })
+      .max(120, { error: '商品名称过长' })
+      .optional(),
+    quantity: z
+      .number({ error: '数量必须是数字' })
+      .nonnegative({ error: '数量不能小于 0' })
+      .max(1_000_000)
+      .optional(),
+    unit: UnitSchema.optional(),
+    // null 表示清除到期日；undefined 表示本次不改动。
+    expiryDate: IsoDate.nullable().optional(),
+  })
+  .refine((value) => Object.values(value).some((field) => field !== undefined), {
+    error: '至少需要修改一项',
+  });
+export type InventoryUpdateInput = z.infer<typeof InventoryUpdateInputSchema>;
+
+// ---------- 常用食材 ----------
+// 「常用食材」是一份会自动长大的记忆：库存录入时自动创建，用户可事后改名/
+// 改默认单位/合并。它不是需要维护的分类目录（本任务 `prd.md`）。
+
+export const IngredientCreateInputSchema = z.object({
+  name: z
+    .string()
+    .min(1, { error: '请输入食材名称' })
+    .max(120, { error: '食材名称过长' }),
+  defaultUnit: UnitSchema,
+});
+export type IngredientCreateInput = z.infer<typeof IngredientCreateInputSchema>;
+
+export const IngredientUpdateInputSchema = z
+  .object({
+    name: z
+      .string()
+      .min(1, { error: '请输入食材名称' })
+      .max(120, { error: '食材名称过长' })
+      .optional(),
+    defaultUnit: UnitSchema.optional(),
+  })
+  .refine((value) => value.name !== undefined || value.defaultUnit !== undefined, {
+    error: '至少需要修改一项',
+  });
+export type IngredientUpdateInput = z.infer<typeof IngredientUpdateInputSchema>;
 
 // ---------- 菜谱 ----------
 

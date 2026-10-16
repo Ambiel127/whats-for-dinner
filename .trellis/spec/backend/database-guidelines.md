@@ -72,6 +72,7 @@ CREATE TABLE inventory_items (
   updated_at      TEXT NOT NULL
 );
 CREATE INDEX idx_inventory_expiry ON inventory_items(expiry_date);
+CREATE INDEX idx_inventory_ingredient ON inventory_items(ingredient_id);
 
 -- 003_consumption.sql
 CREATE TABLE consumption_events (
@@ -107,6 +108,73 @@ Notes on the design:
   mis-entry is allowed, deleting one with history is not.
 - **No total quantity is stored on an event.** Current stock lives only in
   `inventory_items.quantity`.
+
+### Schema Comments
+
+SQLite has no `COMMENT ON` syntax, but it preserves `--` comments that sit
+*inside* a `CREATE TABLE` statement verbatim in `sqlite_master.sql`. DBeaver,
+DB Browser, and the `sqlite3` CLI all read that text, so a comment written in
+the migration is the comment a developer sees in their tooling.
+
+**Position is load-bearing — a comment outside the statement is silently
+dropped.** The migration runner executes the file text, but SQLite stores only
+the `CREATE TABLE` statement itself. A comment on the line *above*
+`CREATE TABLE` never reaches `sqlite_master`:
+
+```sql
+-- ❌ 丢失：这行在语句之外，不会进 sqlite_master
+CREATE TABLE inventory_items (
+```
+
+The table description belongs **between the table name and the opening
+parenthesis**:
+
+```sql
+CREATE TABLE inventory_items
+  -- 一件实际商品/批次一行，绝不跨批次合并。
+  -- 数量为零时保留记录、从当前库存列表隐藏；有历史关联时不可物理删除。
+(
+  id              TEXT PRIMARY KEY,
+  -- 用户看到的那一行商品名，原样保留（含品牌、包装规格等噪声）
+  display_name    TEXT NOT NULL,
+  -- 规范化食材关联。null = 未匹配（M3 表现为「缺少食材」）。
+  -- 删食材时置空，不级联删除库存。
+  ingredient_id   TEXT REFERENCES ingredients(id) ON DELETE SET NULL,
+  ...
+);
+```
+
+Do not put the table description as the first line *inside* the parentheses:
+SQLite stores it, but tooling reads it as a comment on the first column.
+
+**Every table, and every column whose meaning is not obvious from its name,
+carries a comment in the migration file.** This is a requirement, not a nicety:
+the schema is the only place the product's semantics are written down in
+machine-adjacent form, and the person reading it in DBeaver has no other
+context.
+
+- **Table comment**: what one row represents, and the one invariant that is
+  easy to get wrong (e.g. "one row per physical item/batch, never merged").
+- **Column comment**: only where the name is not enough — what `NULL` means, the
+  unit, the ISO format, why an FK is nullable, or why a `CASCADE` is absent.
+- Keep them short enough to read in a narrow tool panel. A comment that repeats
+  the column name (`-- the id`) is noise; a comment that records a decision
+  (`-- 注意：没有 ON DELETE CASCADE——有历史的商品不允许删除`) is the point.
+
+**A database migrated before the comment was added does not pick it up.** The
+migration is recorded as applied and never re-runs, so the new comment exists
+only in the repository until the database is refreshed. To rewrite an existing
+database in place:
+
+```bash
+node --experimental-sqlite scripts/sync-schema-comments.mjs   # 备份 + 重写 sqlite_master + integrity_check
+```
+
+That script uses `node:sqlite` rather than `better-sqlite3` on purpose: the
+latter enables SQLite's defensive mode, under which `sqlite_master` cannot be
+modified at all. Do not reach for `writable_schema` in application code — it is
+a maintenance-script-only escape hatch, and it must always be paired with a
+backup and an `integrity_check`.
 
 ### "Recently cooked"
 
@@ -192,6 +260,13 @@ use one query with an `IN (...)` clause, or a single join, and group in JS.
   newer inside a transaction per file.
 - **An applied migration is immutable.** A typo is fixed by adding `NNN+1_fix.sql`,
   never by editing history — production has already run the old one.
+  - **Pre-launch exception (expires at the first production deploy).** Before
+    v1.0 ships there is no production database, so editing an unshipped
+    migration and resetting the local dev database is allowed, and is cheaper
+    than shipping a fix-up file for a schema nobody has. M2 did exactly this:
+    `002_inventory.sql` gained `idx_inventory_ingredient` in place. The
+    exception ends the moment a real deployment exists — after that the rule
+    above is absolute.
 - Migrations are forward-only. There is no down-migration; recovery is
   "restore the backup". This is deliberate: a down-migration that drops a column
   destroys the history the product promises to keep.
@@ -199,6 +274,11 @@ use one query with an `IN (...)` clause, or a single join, and group in JS.
   and require a fresh verified backup first.
 - Never `DROP` a table or column that holds history. Add columns as nullable, or
   with a default; the old code path must keep working until the new one ships.
+- **Every new table and non-obvious column ships with a `--` comment in the same
+  migration file** (see "Schema Comments" above). A table without a comment is
+  an incomplete migration, the same way a table without an index on its FK is.
+  The table description goes **between the table name and `(`** — anywhere else
+  and SQLite drops it.
 
 Journal mode is WAL, so the database file is `app.db` plus `app.db-wal` and
 `app.db-shm`. **All three must live on the persistent volume**, and any
@@ -309,3 +389,29 @@ comparison correct without a conversion layer.
    storage that is exempt from the storage right.
 10. **Opening a second `Database` handle to the same file.** Two writers, two
     caches, and lock contention; inject the one connection.
+11. **Relying on `UNIQUE(name)` to deduplicate ingredients.** The constraint
+    compares raw strings, so `牛奶(全脂)` and `牛奶（全脂）` are two different
+    rows to SQLite. Normalized equality (full-width → half-width, whitespace
+    folding, trim) is enforced in the service by `resolveIngredientByName`
+    (`modules/ingredients/service.ts`), whose single implementation lives in
+    `src/shared/ingredient-names.ts` — shared with the frontend mock so the two
+    cannot drift. The DB constraint is a backstop for exact duplicates, not the
+    rule.
+12. **Writing a table with no comment, assuming the name is self-evident.**
+    `recipe_id` is obvious; `recipe_source` ("provider key, kept for display
+    without storing the content") is not, and neither is a nullable FK whose
+    `NULL` carries a meaning. The reader is in DBeaver with no other context —
+    the comment is the documentation (`database-guidelines.md` → Schema
+    Comments).
+13. **Trying to `UPDATE sqlite_master` from application code.**
+    `better-sqlite3` runs SQLite in defensive mode, where the statement fails
+    with `table sqlite_master may not be modified`. Comments belong in the
+    migration file; rewriting an existing database is a one-off maintenance
+    task (`scripts/sync-schema-comments.mjs`), never a runtime code path.
+14. **Writing the table description above `CREATE TABLE`.** It looks right in
+    the file and reads fine in review, but SQLite stores only the statement
+    text, so the comment never reaches `sqlite_master` and DBeaver shows a
+    table with no description. Put it between the table name and `(`
+    (`database-guidelines.md` → Schema Comments). This shipped once already:
+    the first pass at M2 comments put every table description above the
+    statement and had to be redone.

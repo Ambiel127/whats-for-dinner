@@ -12,6 +12,7 @@ import { getMigrationVersion, migrate } from './db/migrate.js';
 import { createAuthPlugin } from './http/auth-plugin.js';
 import { errorHandler } from './http/error-handler.js';
 import { registerAuthRoutes } from './modules/auth/routes.js';
+import { registerIngredientRoutes } from './modules/ingredients/routes.js';
 import { registerInventoryRoutes } from './modules/inventory/routes.js';
 import { createLocalRecipeSource } from './modules/recipes/sources/local.js';
 import { registerStatic } from './static.js';
@@ -89,6 +90,7 @@ export async function buildApp(options: BuildOptions): Promise<BuiltApp> {
   });
 
   registerInventoryRoutes(app, { db, now, newId });
+  registerIngredientRoutes(app, { db, now, newId });
 
   app.get('/api/health', () => {
     return HealthResponseSchema.parse({

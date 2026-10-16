@@ -7,12 +7,14 @@ import { ConsumeConfirmScreen } from './screens/consume/ConsumeConfirmScreen';
 import { ConsumeHistoryScreen } from './screens/consume/ConsumeHistoryScreen';
 import { InventoryFormScreen } from './screens/inventory/InventoryFormScreen';
 import { InventoryListScreen } from './screens/inventory/InventoryListScreen';
+import { IngredientsScreen } from './screens/ingredients/IngredientsScreen';
 import { RecipeDetailScreen } from './screens/recipes/RecipeDetailScreen';
 import { RecommendScreen } from './screens/placeholder/PlaceholderScreens';
 import { ProfileScreen } from './screens/profile/ProfileScreen';
 import { SessionProvider, useSession } from './hooks/useSession';
 import {
   CONSUME_CONFIRM_PATTERN,
+  INVENTORY_EDIT_PATTERN,
   RECIPE_DETAIL_PATTERN,
   ROUTES,
 } from './routes';
@@ -52,6 +54,15 @@ function RecipeDetailRoute() {
 function ConsumeConfirmRoute() {
   const { id } = useParams();
   return id ? <ConsumeConfirmScreen recipeId={id} /> : <Navigate to={ROUTES.home} replace />;
+}
+
+function InventoryEditRoute() {
+  const { id } = useParams();
+  return id ? (
+    <InventoryFormScreen itemId={id} />
+  ) : (
+    <Navigate to={ROUTES.inventory} replace />
+  );
 }
 
 export function RequireSession({ children }: { children: ReactNode }) {
@@ -117,6 +128,22 @@ export function AppRoutes() {
         element={
           <RequireSession>
             <InventoryFormScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path={INVENTORY_EDIT_PATTERN}
+        element={
+          <RequireSession>
+            <InventoryEditRoute />
+          </RequireSession>
+        }
+      />
+      <Route
+        path={ROUTES.ingredients}
+        element={
+          <RequireSession>
+            <IngredientsScreen />
           </RequireSession>
         }
       />

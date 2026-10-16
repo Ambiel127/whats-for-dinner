@@ -3,15 +3,19 @@ import type {
   ConsumptionInput,
   ConsumptionItem,
   Ingredient,
+  IngredientCreateInput,
   IngredientMatch,
+  IngredientUpdateInput,
   InventoryCreateInput,
   InventoryItem,
+  InventoryUpdateInput,
   OcrCandidates,
   RecommendInput,
   Recommendation,
   Recipe,
   SessionResponse,
 } from '../../shared/types';
+import { normalizeIngredientName } from '../../shared/ingredient-names';
 import { ApiRequestError, type ApiClient } from './client';
 import {
   seedConsumptionEvents,
@@ -165,7 +169,64 @@ export function createMockApi() {
     ingredients: {
       list: async (): Promise<Ingredient[]> => {
         requireSession();
-        return state.ingredients;
+        // 返回新数组：TanStack Query 的结构共享会因同一引用而跳过更新。
+        return [...state.ingredients];
+      },
+      create: async (input: IngredientCreateInput): Promise<Ingredient> => {
+        requireSession();
+        const name = input.name.trim();
+        // 重名判定用归一化比较，与后端 `resolveIngredientByName` 一致：
+        // 「牛奶(全脂)」与「牛奶（全脂）」是同一条。
+        const normalized = normalizeIngredientName(name);
+        const clash = state.ingredients.find(
+          (ing) => normalizeIngredientName(ing.name) === normalized,
+        );
+        if (clash) {
+          throw new ApiRequestError('conflict', `「${clash.name}」已经在常用食材里了`, 409);
+        }
+        const ingredient: Ingredient = {
+          id: `ing-${Math.random().toString(36).slice(2, 10)}`,
+          name,
+          defaultUnit: input.defaultUnit,
+        };
+        state.ingredients = [...state.ingredients, ingredient];
+        return ingredient;
+      },
+      update: async (id: string, input: IngredientUpdateInput): Promise<Ingredient> => {
+        requireSession();
+        const existing = state.ingredients.find((ing) => ing.id === id);
+        if (!existing) throw new ApiRequestError('not_found', '找不到这个食材', 404);
+        const name = input.name === undefined ? existing.name : input.name.trim();
+        if (name !== existing.name) {
+          // 与后端一致：归一化精确比较，排除自己。
+          const normalized = normalizeIngredientName(name);
+          const clash = state.ingredients.find(
+            (ing) => ing.id !== id && normalizeIngredientName(ing.name) === normalized,
+          );
+          if (clash) {
+            throw new ApiRequestError('conflict', `「${clash.name}」已经在常用食材里了`, 409);
+          }
+        }
+        // 改名/改单位只动词表本身；已关联库存商品通过 ingredientId 引用，
+        // 显示名不受影响（prd.md）。
+        const updated: Ingredient = {
+          ...existing,
+          ...(input.name === undefined ? {} : { name }),
+          ...(input.defaultUnit === undefined ? {} : { defaultUnit: input.defaultUnit }),
+        };
+        state.ingredients = state.ingredients.map((ing) => (ing.id === id ? updated : ing));
+        return updated;
+      },
+      remove: async (id: string): Promise<void> => {
+        requireSession();
+        if (!state.ingredients.some((ing) => ing.id === id)) {
+          throw new ApiRequestError('not_found', '找不到这个食材', 404);
+        }
+        state.ingredients = state.ingredients.filter((ing) => ing.id !== id);
+        // 关联库存商品的 ingredientId 置空，不级联删除库存。
+        state.items = state.items.map((item) =>
+          item.ingredientId === id ? { ...item, ingredientId: null } : item,
+        );
       },
     },
 
@@ -185,15 +246,31 @@ export function createMockApi() {
       create: async (input: InventoryCreateInput): Promise<InventoryItem> => {
         requireSession();
         const now = new Date().toISOString();
-        // 商品名到规范化食材的映射是数据层职责（真实实现里走别名表）：
-        // 精确或包含都算命中，如「小葱」→ 葱。
-        const matched = state.ingredients.find(
-          (ing) => input.displayName === ing.name || input.displayName.includes(ing.name),
-        );
+        // 商品名到规范化食材的映射：与后端 `ensureIngredientForName` 一致——
+        // 归一化精确匹配，命中则复用，未命中则自动新建一条常用食材。
+        // M2 只做这一级；别名与包含匹配属 M3（`design.md` §3）。
+        let ingredientId = input.ingredientId ?? null;
+        if (ingredientId === null) {
+          const normalized = normalizeIngredientName(input.displayName);
+          const matched = state.ingredients.find(
+            (ing) => normalizeIngredientName(ing.name) === normalized,
+          );
+          if (matched) {
+            ingredientId = matched.id;
+          } else {
+            const created: Ingredient = {
+              id: `ing-${Math.random().toString(36).slice(2, 10)}`,
+              name: input.displayName.trim(),
+              defaultUnit: input.unit,
+            };
+            state.ingredients = [...state.ingredients, created];
+            ingredientId = created.id;
+          }
+        }
         const item: InventoryItem = {
           id: `inv-${Math.random().toString(36).slice(2, 10)}`,
-          displayName: input.displayName,
-          ingredientId: input.ingredientId ?? matched?.id ?? null,
+          displayName: input.displayName.trim(),
+          ingredientId,
           quantity: input.quantity,
           unit: input.unit,
           productionDate: input.productionDate ?? null,
@@ -203,6 +280,40 @@ export function createMockApi() {
         };
         state.items.push(item);
         return item;
+      },
+      update: async (id: string, input: InventoryUpdateInput): Promise<InventoryItem> => {
+        requireSession();
+        const existing = state.items.find((entry) => entry.id === id);
+        if (!existing) throw new ApiRequestError('not_found', '找不到这件商品', 404);
+        // 手动更正 = 纯覆盖当前值，不写事件、不改写历史（design.md §4.1）。
+        // null 清除到期日；undefined 不改动。
+        const updated: InventoryItem = {
+          ...existing,
+          ...(input.displayName === undefined ? {} : { displayName: input.displayName.trim() }),
+          ...(input.quantity === undefined ? {} : { quantity: input.quantity }),
+          ...(input.unit === undefined ? {} : { unit: input.unit }),
+          ...(input.expiryDate === undefined ? {} : { expiryDate: input.expiryDate }),
+          updatedAt: new Date().toISOString(),
+        };
+        state.items = state.items.map((entry) => (entry.id === id ? updated : entry));
+        return updated;
+      },
+      remove: async (id: string): Promise<void> => {
+        requireSession();
+        if (!state.items.some((entry) => entry.id === id)) {
+          throw new ApiRequestError('not_found', '找不到这件商品', 404);
+        }
+        const hasHistory = state.events.some((event) =>
+          event.items.some((entry) => entry.inventoryItemId === id),
+        );
+        if (hasHistory) {
+          throw new ApiRequestError(
+            'conflict',
+            '这件商品有扣减或撤销记录，不能删除；可以把它数量改为 0 从列表隐藏',
+            409,
+          );
+        }
+        state.items = state.items.filter((entry) => entry.id !== id);
       },
     },
 

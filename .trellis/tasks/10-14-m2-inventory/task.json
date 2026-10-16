@@ -3,7 +3,7 @@
   "name": "m2-inventory",
   "title": "M2 库存与常用单位：库存可用",
   "description": "实现库存录入/修改/删除/归零隐藏与常用食材单位管理，InventoryApi 从 mock 切到 http，数据落 SQLite。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,

@@ -1,5 +1,7 @@
+import { Link } from 'react-router';
 import { useSession } from '../../hooks/useSession';
 import { AppShell } from '../../components/AppShell';
+import { ROUTES } from '../../routes';
 
 /**
  * 「我的」：账号信息与会话管理的唯一入口。
@@ -37,11 +39,21 @@ export function ProfileScreen() {
         </p>
       </section>
 
-      {/* 常用食材 / 单位管理（M2 落地后开放） */}
-      <section className="mt-3 rounded-card border border-border bg-surface p-4">
-        <h2 className="text-[14px] font-semibold text-ink">常用食材与单位</h2>
-        <p className="mt-1 text-[13px] leading-relaxed text-ink-faint">即将开放（v1.0 后续版本）</p>
-      </section>
+      {/* 常用食材 / 单位管理：录入库存时自动生成，这里只做事后维护 */}
+      <Link
+        to={ROUTES.ingredients}
+        className="mt-3 flex min-h-touch items-center justify-between gap-3 rounded-card border border-border bg-surface p-4"
+      >
+        <div className="min-w-0">
+          <h2 className="text-[14px] font-semibold text-ink">常用食材与单位</h2>
+          <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">
+            录入库存时自动生成，可改名、改默认单位
+          </p>
+        </div>
+        <span aria-hidden="true" className="flex-none text-[20px] text-ink-faint">
+          ›
+        </span>
+      </Link>
 
       {/* 退出：底部大按钮，单手可达；登录可恢复，无需二次确认 */}
       <div className="mt-6">

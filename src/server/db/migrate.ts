@@ -57,10 +57,19 @@ export function getMigrationVersion(db: Db): number {
  * 应用所有未执行的迁移。返回本次应用的版本号列表。
  */
 export function migrate(db: Db, dir: string = MIGRATIONS_DIR): number[] {
+  // 引导建表：必须先有这张表才能查询已应用的版本，所以不能只依赖
+  // 001_init.sql。二者定义必须逐字一致——表已存在时 001 的
+  // IF NOT EXISTS 是空操作，不会补上这里缺失的注释。
   db.exec(`
-    CREATE TABLE IF NOT EXISTS schema_migrations (
+    CREATE TABLE IF NOT EXISTS schema_migrations
+      -- 迁移元数据：记录已应用的迁移版本，由 migrate.ts 在启动时读取。
+      -- 与 001_init.sql 的权威定义保持一致（见 database-guidelines.md → Schema Comments）。
+    (
+      -- 迁移文件的数字前缀，如 002
       version    INTEGER PRIMARY KEY,
+      -- 迁移文件名，便于人工核对
       name       TEXT NOT NULL,
+      -- 应用时刻，ISO 8601 UTC
       applied_at TEXT NOT NULL
     );
   `);

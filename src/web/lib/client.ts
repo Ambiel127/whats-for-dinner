@@ -3,8 +3,11 @@ import type {
   ConsumptionInput,
   HealthResponse,
   Ingredient,
+  IngredientCreateInput,
+  IngredientUpdateInput,
   InventoryCreateInput,
   InventoryItem,
+  InventoryUpdateInput,
   OcrCandidates,
   Recipe,
   RecommendInput,
@@ -34,11 +37,19 @@ export interface AuthApi {
 export interface IngredientApi {
   /** 规范化食材目录：推荐页的手动多选选项来自这里（含库存外食材）。 */
   list(): Promise<Ingredient[]>;
+  create(input: IngredientCreateInput): Promise<Ingredient>;
+  update(id: string, input: IngredientUpdateInput): Promise<Ingredient>;
+  /** 删除食材：已关联的库存商品 `ingredientId` 置空，不级联删除库存。 */
+  remove(id: string): Promise<void>;
 }
 
 export interface InventoryApi {
   list(): Promise<InventoryItem[]>;
   create(input: InventoryCreateInput): Promise<InventoryItem>;
+  /** 手动更正：纯覆盖当前值，不产生任何事件（`design.md` §4.1 不变量 1）。 */
+  update(id: string, input: InventoryUpdateInput): Promise<InventoryItem>;
+  /** 删除误录商品；有扣减/撤销历史时服务端返回 409。 */
+  remove(id: string): Promise<void>;
 }
 
 export interface RecipeApi {

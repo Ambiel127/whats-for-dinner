@@ -98,6 +98,31 @@ exact failure this rule exists to prevent.
 mutation: a retried deduction can double-deduct. A failed mutation shows an
 error with an explicit retry the user taps.
 
+### Mutation hooks and their invalidation map
+
+Every write goes through a `useMutation` hook in `src/web/hooks/`. The
+invalidation list is part of the contract, not an implementation detail:
+forgetting one leaves a screen showing data the server has already replaced.
+
+| Hook | Invalidates |
+|---|---|
+| `useCreateInventory` | `['inventory']`, `['ingredients']`, `['recommendations']` |
+| `useUpdateInventory` | `['inventory']`, `['recommendations']` |
+| `useDeleteInventory` | `['inventory']`, `['recommendations']` |
+| `useCreateIngredient` | `['ingredients']` |
+| `useUpdateIngredient` | `['ingredients']` |
+| `useDeleteIngredient` | `['ingredients']`, `['inventory']` |
+
+Two entries are easy to miss and both are load-bearing:
+
+- **`useCreateInventory` also invalidates `['ingredients']`** because the server
+  auto-creates an ingredient when the typed name is new
+  (`ensureIngredientForName`). Without it, the ingredients screen is missing the
+  row the user just caused.
+- **`useDeleteIngredient` also invalidates `['inventory']`** because deleting an
+  ingredient sets `ingredient_id` to `NULL` on every linked item — the inventory
+  list is stale even though no item row was touched.
+
 ---
 
 ## When to Use Global State
@@ -159,3 +184,19 @@ Session lifecycle is defined in `design.md` §4.4 and constrains the frontend:
    Each hook returns its own `isPending`.
 7. **Storing the OCR draft in a query cache.** The draft is ephemeral and must
    be discarded on cancel; a cache entry would outlive the screen.
+8. **Mutating the mock's state in place.** `api.mock` is the default dev data
+   source, and TanStack Query's structural sharing compares references: if a
+   mutation pushes into the existing array or assigns onto an existing object,
+   the returned value is reference-equal to the cached one and the UI does not
+   re-render. Every mock write returns a new object/array (`state.items =
+   [...state.items, item]`, `{ ...existing, ...patch }`), and `list()` returns a
+   copy rather than the internal array.
+9. **Letting the mock drift from the backend.** The mock is what `npm run dev`
+   and the manual walkthrough run on, so a divergence is not cosmetic — dev
+   would show behaviour production does not have. M2 hit this: the mock matched
+   ingredient names by substring (`小葱` → `葱`, an M3 feature) and did not
+   auto-create on a miss, while the backend does normalized exact matching and
+   auto-creates. The fix is to share the implementation, not to re-describe it:
+   `normalizeIngredientName` lives in `src/shared/ingredient-names.ts` and is
+   imported by both `src/server/modules/ingredients/service.ts` and
+   `src/web/lib/mock.ts`.

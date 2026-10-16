@@ -5,7 +5,7 @@ import { ErrorNotice, ScreenSkeleton } from '../../components/ErrorNotice';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useInventory } from '../../hooks/useInventory';
 import { errorMessage } from '../../lib';
-import { ROUTES } from '../../routes';
+import { inventoryEditPath, ROUTES } from '../../routes';
 
 /**
  * 库存列表（原型屏幕 5）。排序与临期判断由数据层产出：
@@ -50,13 +50,15 @@ export function InventoryListScreen() {
           {inventory.data.map((item) => {
             const expiry = item.expiryDate ? expiryUi(item.expiryDate) : null;
             return (
-              <li
-                key={item.id}
-                className={`rounded-card border bg-surface p-4 ${
-                  expiry?.tone === 'soon' ? 'border-warn-border bg-warn-soft' : 'border-border'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-3">
+              <li key={item.id}>
+                <button
+                  type="button"
+                  onClick={() => { void navigate(inventoryEditPath(item.id)); }}
+                  aria-label={`编辑 ${item.displayName}`}
+                  className={`flex min-h-touch w-full items-start justify-between gap-3 rounded-card border bg-surface p-4 text-left ${
+                    expiry?.tone === 'soon' ? 'border-warn-border bg-warn-soft' : 'border-border'
+                  }`}
+                >
                   <div className="min-w-0">
                     <p className="truncate text-[17px] font-semibold text-ink">{item.displayName}</p>
                     <p className="mt-1 text-[13px] text-ink-muted">
@@ -70,7 +72,7 @@ export function InventoryListScreen() {
                   ) : (
                     <StatusBadge tone="neutral">无到期日</StatusBadge>
                   )}
-                </div>
+                </button>
               </li>
             );
           })}

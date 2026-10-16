@@ -80,3 +80,54 @@ export function insert(
   if (!created) throw new Error('insert 后无法读回库存行');
   return created;
 }
+
+/**
+ * 手动更正：一次纯 `UPDATE`。
+ *
+ * 接收的是**已经合并好的完整值**（service 负责把「本次改了什么」与当前值
+ * 合并），仓储不判断哪些字段变了。`ingredient_id` 不在这里改：改商品名
+ * 不代表这件东西变成了另一种食材（见 `service.ts` 的说明）。
+ */
+export function updateItem(
+  db: Db,
+  id: string,
+  values: {
+    displayName: string;
+    quantity: number;
+    unit: string;
+    expiryDate: string | null;
+    updatedAt: string;
+  },
+): InventoryItem {
+  db.prepare(
+    `UPDATE inventory_items
+        SET display_name = @displayName,
+            quantity     = @quantity,
+            unit         = @unit,
+            expiry_date  = @expiryDate,
+            updated_at   = @updatedAt
+      WHERE id = @id`,
+  ).run({ id, ...values });
+
+  const updated = getById(db, id);
+  if (!updated) throw new Error('update 后无法读回库存行');
+  return updated;
+}
+
+/**
+ * 这件商品是否被扣减过。
+ *
+ * `consumption_event_items` 对 `inventory_items` 没有级联删除，所以有历史
+ * 关联的商品删除会留下孤儿行——service 据此拒绝删除（`design.md` §4.1 不变量 2）。
+ */
+export function hasConsumptionHistory(db: Db, inventoryItemId: string): boolean {
+  const row = db
+    .prepare('SELECT 1 FROM consumption_event_items WHERE inventory_item_id = ? LIMIT 1')
+    .get(inventoryItemId);
+  return row !== undefined;
+}
+
+/** 物理删除。调用方必须先确认没有扣减历史。 */
+export function deleteItem(db: Db, id: string): void {
+  db.prepare('DELETE FROM inventory_items WHERE id = ?').run(id);
+}

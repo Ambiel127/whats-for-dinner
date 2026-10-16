@@ -184,4 +184,7 @@ scoped to `scripts/**/*.mjs`; the rules stay on for `src/**`.
 - [ ] Errors use the taxonomy; user-facing messages are zh-CN and actionable
 - [ ] Tests use a temp database and a mocked adapter; none reach the network
 - [ ] A schema change is a new migration file, never an edit to an applied one
+- [ ] New tables and non-obvious columns carry a `--` comment in the migration,
+      with the table description **between the table name and `(`**
+      (`database-guidelines.md` → Schema Comments)
 - [ ] Any new dependency is justified against the standard library

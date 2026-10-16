@@ -33,12 +33,17 @@ vi.mock('./lib', async () => {
 const { createTestQueryClient, renderFullApp } = await import('./test-utils');
 const { api } = await import('./lib');
 
+// 与 mock 的账密同源：`src/web/lib/mock.ts` 读取同样的 VITE_MOCK_* 变量。
+// 这样无论仓库里有没有被 gitignore 的 `.env`，测试与 mock 都取到同一组值。
+const USERNAME = import.meta.env.VITE_MOCK_USERNAME ?? 'admin';
+const PASSWORD = import.meta.env.VITE_MOCK_PASSWORD ?? 'dev-password';
+
 function renderAt(path: string) {
   return render(renderFullApp(createTestQueryClient(), path));
 }
 
 async function signIn(): Promise<void> {
-  await api.auth.login({ username: 'admin', password: 'admin123' });
+  await api.auth.login({ username: USERNAME, password: PASSWORD });
 }
 
 beforeEach(async () => {
@@ -55,8 +60,8 @@ describe('登录页', () => {
     listMock.mockResolvedValue([]);
     renderAt('/login');
 
-    await user.type(screen.getByLabelText('用户名'), 'admin');
-    await user.type(screen.getByLabelText('密码'), 'admin123');
+    await user.type(screen.getByLabelText('用户名'), USERNAME);
+    await user.type(screen.getByLabelText('密码'), PASSWORD);
     await user.click(screen.getByRole('button', { name: '登录' }));
 
     expect(await screen.findByRole('heading', { name: '今晚吃啥' })).toBeInTheDocument();
@@ -66,7 +71,7 @@ describe('登录页', () => {
     const user = userEvent.setup();
     renderAt('/login');
 
-    await user.type(screen.getByLabelText('用户名'), 'admin');
+    await user.type(screen.getByLabelText('用户名'), USERNAME);
     await user.type(screen.getByLabelText('密码'), 'wrong-password');
     await user.click(screen.getByRole('button', { name: '登录' }));
 
@@ -74,7 +79,7 @@ describe('登录页', () => {
     expect(alert).toHaveTextContent('用户名或密码不正确');
 
     // 输入内容保留，用户只需要改密码，不需要重新填一遍。
-    expect(screen.getByLabelText('用户名')).toHaveValue('admin');
+    expect(screen.getByLabelText('用户名')).toHaveValue(USERNAME);
     expect(screen.getByLabelText('密码')).toHaveValue('wrong-password');
   });
 
@@ -307,5 +312,49 @@ describe('做菜记录与撤销（mock 种子数据）', () => {
     ).toBeInTheDocument();
     const items = await mockInventoryList();
     expect(items.find((item) => item.displayName === '番茄')?.quantity).toBe(5);
+  });
+});
+
+describe('库存表单：单位随食材联动', () => {
+  // 「头」只来自常用食材目录（蒜的默认单位），不在 COMMON_UNITS 里，
+  // 因此找到它就说明食材列表已加载完成。
+  const ingredientsLoaded = () => screen.findByRole('button', { name: '单位设为 头' });
+
+  it('换一个已录入的食材时，自动补全的单位跟着变', async () => {
+    const user = userEvent.setup();
+    await signIn();
+    listMock.mockResolvedValue([]);
+    renderAt('/inventory/new');
+    await ingredientsLoaded();
+
+    const name = screen.getByLabelText(/商品 \/ 食材名称/);
+    const unit = screen.getByLabelText('单位');
+
+    await user.type(name, '番茄');
+    await user.tab();
+    expect(unit).toHaveValue('个');
+
+    // 换成另一个已录入的食材：单位必须跟着变，而不是停在上一件的「个」。
+    await user.clear(name);
+    await user.type(name, '豆腐');
+    await user.tab();
+    expect(unit).toHaveValue('盒');
+  });
+
+  it('用户手填/手选过的单位不会被名称补全覆盖', async () => {
+    const user = userEvent.setup();
+    await signIn();
+    listMock.mockResolvedValue([]);
+    renderAt('/inventory/new');
+    await ingredientsLoaded();
+
+    const name = screen.getByLabelText(/商品 \/ 食材名称/);
+    const unit = screen.getByLabelText('单位');
+
+    await user.click(screen.getByRole('button', { name: '单位设为 瓶' }));
+    await user.type(name, '鸡蛋');
+    await user.tab();
+
+    expect(unit).toHaveValue('瓶');
   });
 });

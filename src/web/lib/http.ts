@@ -1,14 +1,10 @@
 import { z } from 'zod';
 import {
   ApiErrorSchema,
-  ConsumptionEventSchema,
-  ConsumptionHistoryResponseSchema,
   HealthResponseSchema,
   IngredientSchema,
   InventoryItemSchema,
   InventoryListResponseSchema,
-  RecipeSchema,
-  RecommendationSchema,
   SessionResponseSchema,
 } from '../../shared/schemas';
 import { ApiRequestError, notifyUnauthorized, type ApiClient, type RecommendResult } from './client';
@@ -25,18 +21,12 @@ import { ApiRequestError, notifyUnauthorized, type ApiClient, type RecommendResu
  * 「是否部分匹配」包在一起的外形在这里组装，屏幕拿到的仍是 DTO。
  */
 
-const RecommendResponseSchema = z.object({
-  results: z.array(RecommendationSchema),
-  partial: z.boolean(),
-});
-
 const InventoryItemListSchema = z.array(InventoryItemSchema);
 
-async function request<T>(
+async function fetchPayload(
   path: string,
-  schema: z.ZodType<T>,
   init?: RequestInit,
-): Promise<T> {
+): Promise<{ status: number; payload: unknown }> {
   // 仅当 body 是 JSON 字符串时才声明 content-type；FormData 需要浏览器
   // 自己带 multipart 边界。
   const headers =
@@ -82,12 +72,26 @@ async function request<T>(
     throw new ApiRequestError('internal', '服务器出错了，请稍后重试', response.status);
   }
 
+  return { status: response.status, payload };
+}
+
+async function request<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  init?: RequestInit,
+): Promise<T> {
+  const { status, payload } = await fetchPayload(path, init);
   const parsed = schema.safeParse(payload);
   if (!parsed.success) {
     // 服务器返回了不符合契约的数据，这是 bug，不把细节暴露给用户。
-    throw new ApiRequestError('internal', '服务器返回的数据格式不正确', response.status);
+    throw new ApiRequestError('internal', '服务器返回的数据格式不正确', status);
   }
   return parsed.data;
+}
+
+/** 无响应体的请求（DELETE 返回 204）：只关心成功/失败，不解析 body。 */
+async function requestVoid(path: string, init?: RequestInit): Promise<void> {
+  await fetchPayload(path, init);
 }
 
 export const httpApi = {
@@ -103,6 +107,17 @@ export const httpApi = {
 
   ingredients: {
     list: () => request('/api/ingredients', z.array(IngredientSchema)),
+    create: (input) =>
+      request('/api/ingredients', IngredientSchema, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    update: (id, input) =>
+      request(`/api/ingredients/${encodeURIComponent(id)}`, IngredientSchema, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
+    remove: (id) => requestVoid(`/api/ingredients/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   },
 
   inventory: {
@@ -115,32 +130,39 @@ export const httpApi = {
         method: 'POST',
         body: JSON.stringify(input),
       }),
+    update: (id, input) =>
+      request(`/api/inventory/${encodeURIComponent(id)}`, InventoryItemSchema, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
+    remove: (id) => requestVoid(`/api/inventory/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   },
 
   recipe: {
-    get: (id) => request(`/api/recipes/${encodeURIComponent(id)}`, RecipeSchema),
-    recommend: async (input) => {
-      const body = await request('/api/recommend', RecommendResponseSchema, {
-        method: 'POST',
-        body: JSON.stringify(input),
-      });
-      return body satisfies RecommendResult;
+    // M3 才接入菜谱源。live 模式下应用只有库存，未实现的域按 M2 prd.md
+    // 「返回文档化的空态」处理，而不是发一个注定 404 的请求——那会让
+    // 屏幕显示「找不到这条记录」，把「还没做」误报成「出错了」。
+    // M3 落地时把下面两个方法换回真实请求。
+    get: async (_id) => {
+      throw new ApiRequestError('not_implemented', '菜谱功能尚未开放。', 501);
+    },
+    recommend: async (_input) => {
+      return { results: [], partial: false } satisfies RecommendResult;
     },
   },
 
   consumption: {
-    confirm: (input) =>
-      request('/api/consumption', ConsumptionEventSchema, {
-        method: 'POST',
-        body: JSON.stringify(input),
-      }),
-    undo: (eventId) =>
-      request(`/api/consumption/${encodeURIComponent(eventId)}/undo`, ConsumptionEventSchema, {
-        method: 'POST',
-      }),
+    // M4 才实现扣减与撤销。写操作绝不能假装成功，否则界面会以为库存
+    // 已经扣了；明确报错并给出可行动文案。
+    confirm: async (_input) => {
+      throw new ApiRequestError('not_implemented', '扣减功能尚未开放。', 501);
+    },
+    undo: async (_eventId) => {
+      throw new ApiRequestError('not_implemented', '撤销功能尚未开放。', 501);
+    },
     history: async () => {
-      const body = await request('/api/consumption', ConsumptionHistoryResponseSchema);
-      return body.events;
+      // 读路径：M4 之前不存在任何扣减事件，空列表就是真实答案。
+      return [];
     },
   },
 

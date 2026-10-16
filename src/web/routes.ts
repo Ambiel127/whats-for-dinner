@@ -10,6 +10,7 @@ export const ROUTES = {
   inventoryNew: '/inventory/new',
   history: '/history',
   profile: '/profile',
+  ingredients: '/ingredients',
 } as const;
 
 export type RoutePath = (typeof ROUTES)[keyof typeof ROUTES];
@@ -18,6 +19,8 @@ export type RoutePath = (typeof ROUTES)[keyof typeof ROUTES];
 export const RECIPE_DETAIL_PATTERN = '/recipes/:id';
 /** 扣减确认（菜谱详情的直接下级动作）。 */
 export const CONSUME_CONFIRM_PATTERN = '/recipes/:id/consume';
+/** 库存编辑（带路径参数，不放进静态 ROUTES 表）。 */
+export const INVENTORY_EDIT_PATTERN = '/inventory/:id/edit';
 
 export function recipeDetailPath(id: string): string {
   return `/recipes/${encodeURIComponent(id)}`;
@@ -25,4 +28,8 @@ export function recipeDetailPath(id: string): string {
 
 export function consumeConfirmPath(id: string): string {
   return `/recipes/${encodeURIComponent(id)}/consume`;
+}
+
+export function inventoryEditPath(id: string): string {
+  return `/inventory/${encodeURIComponent(id)}/edit`;
 }
