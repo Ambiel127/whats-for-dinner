@@ -37,3 +37,28 @@
 **待办：**
 - M3 菜谱来源边界与推荐（`10-14-m3-recipes-recommend`，planning）：需先定「菜谱内容如何进入系统」。
 - 父任务 `implement.md` 的 M3/M4 里程碑状态待随子任务推进更新。
+
+---
+
+## 2026-10-16 — M3 菜谱来源边界与推荐
+
+**Task:** `.trellis/tasks/10-14-m3-recipes-recommend`（已提交 `c45f32f`）
+
+**完成：**
+- **菜谱内容来源定案：HowToCook 种子内容**（`Anduin2017/HowToCook`，The Unlicense，372 道中文家常菜）。两份调研报告落 `.trellis/tasks/10-14-m3-recipes-recommend/research/`：`recipe-content-sources.md`（海外项目 + 版权边界）、`chinese-recipe-projects.md`（国内项目盘点）。结论：CookLikeHOC/灶边无许可证、XiaChuFang Corpus 是抓取下厨房且 license Unknown、食韵味简是程序化合成数据——只有 HowToCook 授权链干净（Unlicense + PR 模板强制贡献者授权声明）。下厨房/豆果用户协议明确禁止机器人抓取，故 URL 抓取与 AI 起草一并排除。
+- **构建期转换**：`scripts/import-howtocook.mjs` 解析 Markdown → `src/server/data/recipes.json`（进版本库）。三条录入路径（种子 / 手动新增 / JSON 导入）共用同一写入函数，区别只在解析器。
+- **迁移 `005_recipes.sql`**：`recipes` / `recipe_ingredients` / `recipe_steps` 三表；**不为 provider payload 预留列**（换数据源不应改表）。`recipe_ingredients.ingredient_id` 用 `ON DELETE SET NULL`。
+- **食材匹配阶梯扩到 4 级**（`src/server/modules/ingredients/resolver.ts`）：归一化 → 规范名精确 → 别名表精确 → 双向包含取最长。菜谱侧**只读解析，不创建 ingredients**（`ensureIngredientForName` 仅限用户亲手输入路径）。
+- **推荐服务** `src/server/modules/recommend/`：手动多选 + 到期日优先两个入口；`matchKind` full/partial；基础调味品词表 `src/shared/pantry-staples.ts` 不参与 full 判定；工具词表 `src/shared/kitchen-tools.ts` 标记 `isTool`（展示保留、匹配跳过）。
+- **前端**：新增 `RecommendScreen` / `RecipeFormScreen` / `RecipeImportScreen`，`ProfileScreen` 加「菜谱管理」入口；`RecipeSource.url` DTO 改为 nullable（手动新增无外部链接，合成 URL 是假事实）。
+- 门禁全绿：typecheck / lint / 18 files 225 tests / build。
+
+**踩到的坑（已写进 spec）：**
+- `.gitignore` 的裸 `data/` 会连带匹配 `src/server/data/`，静默吞掉必须进版本库的种子产物 → 锚定为 `/data/`、`/backups/`。已记入 `spec/backend/generated-assets.md`。
+- 解析器确定性：产物里不能有 `Date.now()`/`new Date().toISOString()`，否则同输入不同输出，无法 diff。
+- 解析 HowToCook 的「操作」章节必须处理**有序列表 + 缩进子步骤**，只按 `- ` 前缀会丢掉约 90% 的步骤（`tongque0/HowToCook-json` 的 334/373 空 steps 就是这个缺陷）。
+- 前端测试：`user.type` 会把 `{` 当按键描述符，粘贴 JSON 必须用 `fireEvent.change`；分段控件是 `role="tab"` 不是 `button`。已记入 `spec/frontend/quality-guidelines.md`。
+
+**待办：**
+- M4 做菜扣减与撤销（`10-14-m4-consumption`，planning）——v1.0 最后一个里程碑。
+- 匹配率是内容运营问题：HowToCook 1010 个去重食材名 vs 用户库存几十条，初始「缺少食材」标签会偏多。M3 验收的是机制正确，不是匹配率达标；改善靠用户手动建别名。
