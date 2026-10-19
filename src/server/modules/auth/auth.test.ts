@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { listMigrations } from '../../db/migrate.js';
 import {
   createClock,
   createTestContext,
@@ -307,7 +308,9 @@ describe('登录与会话', () => {
     const res = await app.inject({ method: 'GET', url: '/api/health' });
 
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ status: 'ok', migrationVersion: 4 });
+    // 不写死版本号：新增迁移不应让这条断言变成噪声。
+    const latestMigration = listMigrations().at(-1)?.version;
+    expect(res.json()).toMatchObject({ status: 'ok', migrationVersion: latestMigration });
 
   });
 });

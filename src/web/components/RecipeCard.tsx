@@ -36,6 +36,12 @@ export function RecipeCard({
         ? `库存齐 ${stockedCount}/${matches.length}`
         : `库存 ${stockedCount}/${matches.length}`;
 
+  // `matches` 只包含解析到词表的原料。未命中的原料（菜谱里写了、词表里没有）
+  // 没有 `ingredientId`，进不了 `matches`——不在这里点名，用户会看到一个
+  // 「缺 1 项」却不知道缺什么（prd.md：部分匹配必须明确标出未命中食材）。
+  const matchedNames = new Set(matches.map((match) => match.name));
+  const namedMissing = missingIngredientNames.filter((name) => !matchedNames.has(name));
+
   return (
     <button
       type="button"
@@ -55,6 +61,12 @@ export function RecipeCard({
       <p className="mt-[6px] text-[13px] leading-relaxed text-ink-muted">
         {[stockText, expiryText].filter(Boolean).join(' · ') || '暂无库存信息'}
       </p>
+
+      {namedMissing.length > 0 ? (
+        <p className="mt-[6px] text-[13px] leading-relaxed text-miss">
+          {`还缺：${namedMissing.join('、')}`}
+        </p>
+      ) : null}
 
       {matches.length > 0 ? (
         <div className="mt-[10px] flex flex-wrap gap-[6px]">

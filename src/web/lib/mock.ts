@@ -13,9 +13,16 @@ import type {
   RecommendInput,
   Recommendation,
   Recipe,
+  RecipeImportFailure,
+  RecipeImportInput,
+  RecipeImportRequest,
+  RecipeImportResult,
   SessionResponse,
 } from '../../shared/types';
 import { normalizeIngredientName } from '../../shared/ingredient-names';
+import { isKitchenTool, stripAnnotations } from '../../shared/kitchen-tools';
+import { isPantryStaple } from '../../shared/pantry-staples';
+import { KNOWN_RECIPE_LICENSES, RecipeImportInputSchema } from '../../shared/schemas';
 import { ApiRequestError, type ApiClient } from './client';
 import {
   seedConsumptionEvents,
@@ -41,6 +48,13 @@ const MOCK_PASSWORD = import.meta.env?.VITE_MOCK_PASSWORD ?? 'dev-password';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** 「最近做过」标记固定保留 14 天（prd.md）。 */
 const RECENTLY_COOKED_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** 原型阶段的菜谱 id 生成器：进程内递增，保证同一次会话里不重复。 */
+let recipeSeq = 0;
+function newRecipeId(): string {
+  recipeSeq += 1;
+  return `recipe-local-${recipeSeq}`;
+}
 
 type MockState = {
   items: InventoryItem[];
@@ -73,6 +87,28 @@ function daysUntil(date: string): number {
     throw new Error(`日期格式错误：${date}`);
   }
   return Math.round((Date.UTC(y, m - 1, d) - todayUtcMidnight()) / 86_400_000);
+}
+
+/**
+ * `rawText` 形如「盐 适量」「密封袋」——调味品/工具判定要拿名字本身，
+ * 不是整行。逐段判定，与 `kitchen-tools.ts` 的分隔符约定一致。
+ *
+ * 与服务端 `recommend/service.ts` 同一规则：工具行与基础调味品展示但
+ * 不参与 full/partial 判定。原型不跟着变的话，同一个菜谱在 mock 里显示
+ * 「缺 1 项」、上线后却是完整匹配。
+ */
+function isIgnorableIngredient(rawText: string): boolean {
+  const candidates = [rawText, ...rawText.split(/[\s=＝、,，/／]+/)];
+  return candidates.some(
+    (part) => part !== '' && (isKitchenTool(part) || isPantryStaple(part)),
+  );
+}
+
+/** 展示用的食材名：`rawText` 里的第一个词（「盐 适量」→「盐」）。 */
+function ingredientLabel(rawText: string): string {
+  const cleaned = stripAnnotations(rawText);
+  const [first] = cleaned.split(/[\s=＝]+/);
+  return first !== undefined && first !== '' ? first : cleaned;
 }
 
 export function createMockApi() {
@@ -145,6 +181,46 @@ export function createMockApi() {
     const occurredAt = state.events.find((event) => event.recipeId === recipeId)?.occurredAt;
     const base = occurredAt ? Date.parse(occurredAt) : Date.now();
     return { expiresAt: new Date(base + RECENTLY_COOKED_MS).toISOString() };
+  };
+
+  /**
+   * 只读解析食材名 → 词表 id。与后端一致：菜谱侧**绝不**创建食材
+   * （`design.md` §5.2）。未命中返回 null，推荐时表现为「缺少食材」。
+   */
+  const resolveIngredientId = (name: string): string | null => {
+    const normalized = normalizeIngredientName(stripAnnotations(name) || name);
+    return (
+      state.ingredients.find((ing) => normalizeIngredientName(ing.name) === normalized)?.id ?? null
+    );
+  };
+
+  const isKnownLicense = (license: string): boolean =>
+    (KNOWN_RECIPE_LICENSES as readonly string[]).some(
+      (known) => known.toLowerCase() === license.trim().toLowerCase(),
+    );
+
+  /** 三条录入路径共用的唯一构造：`RecipeImportInput` → `Recipe`。 */
+  const buildRecipe = (input: RecipeImportInput): Recipe => {
+    const id = newRecipeId();
+    return {
+      id,
+      source: {
+        provider: input.provider.trim(),
+        sourceId: (input.sourceId ?? id).trim() || id,
+        title: input.title.trim(),
+        url: input.sourceUrl ?? null,
+        attributionText: input.attributionText.trim(),
+        license: input.license.trim(),
+      },
+      imageUrl: input.imageUrl ?? null,
+      ingredients: input.ingredients.map((ingredient) => ({
+        rawText: ingredient.rawText ?? ingredient.name,
+        ingredientId: resolveIngredientId(ingredient.name),
+        sourceQuantity: ingredient.sourceQuantity ?? null,
+        sourceUnit: ingredient.sourceUnit ?? null,
+      })),
+      steps: input.steps.map((text, index) => ({ index: index + 1, text })),
+    };
   };
 
   const api = {
@@ -318,6 +394,12 @@ export function createMockApi() {
     },
 
     recipe: {
+      list: async (): Promise<Recipe[]> => {
+        requireSession();
+        // 返回新数组：TanStack Query 的结构共享会因同一引用而跳过更新。
+        return [...state.recipes];
+      },
+
       get: async (id: string): Promise<Recipe> => {
         requireSession();
         const recipe = state.recipes.find((r) => r.id === id);
@@ -325,31 +407,97 @@ export function createMockApi() {
         return recipe;
       },
 
+      create: async (input: RecipeImportInput): Promise<Recipe> => {
+        requireSession();
+        const parsed = RecipeImportInputSchema.safeParse(input);
+        if (!parsed.success) {
+          throw new ApiRequestError(
+            'validation_failed',
+            parsed.error.issues[0]?.message ?? '请检查填写的内容',
+            422,
+          );
+        }
+        if (!isKnownLicense(parsed.data.license)) {
+          throw new ApiRequestError(
+            'validation_failed',
+            `授权标识「${parsed.data.license}」无法确认，已拒绝保存`,
+            422,
+          );
+        }
+        const recipe = buildRecipe(parsed.data);
+        state.recipes = [...state.recipes, recipe];
+        return recipe;
+      },
+
+      import: async (input: RecipeImportRequest): Promise<RecipeImportResult> => {
+        requireSession();
+        const items: unknown[] = Array.isArray(input)
+          ? input
+          : 'recipes' in input
+            ? input.recipes
+            : [input];
+
+        const failures: RecipeImportFailure[] = [];
+        const created: Recipe[] = [];
+        items.forEach((item, index) => {
+          const parsed = RecipeImportInputSchema.safeParse(item);
+          if (!parsed.success) {
+            failures.push({
+              index,
+              reason: parsed.error.issues[0]?.message ?? '菜谱格式不正确',
+            });
+            return;
+          }
+          // 授权未知不得落库（父 design.md §4.2）。逐条拒绝，不整批失败。
+          if (!isKnownLicense(parsed.data.license)) {
+            failures.push({
+              index,
+              reason: `授权标识「${parsed.data.license}」无法确认，已拒绝导入`,
+            });
+            return;
+          }
+          created.push(buildRecipe(parsed.data));
+        });
+
+        state.recipes = [...state.recipes, ...created];
+        return { imported: created.length, failures };
+      },
+
       recommend: async (input: RecommendInput) => {
         requireSession();
         const selected = new Set(input.ingredientIds);
-        const build = (recipe: Recipe, selectedOnly: boolean): Recommendation => {
-          const mapped = recipe.ingredients.filter((ing) => ing.ingredientId !== null);
+        const build = (recipe: Recipe): Recommendation => {
+          // 工具行与基础调味品展示但不参与匹配判定（design.md §3.3 / §6.3）。
+          const matchable = recipe.ingredients.filter(
+            (ing) => !isIgnorableIngredient(ing.rawText),
+          );
+          const mapped = matchable.filter((ing) => ing.ingredientId !== null);
           const matches = mapped.map((ing) => matchFor(ing.ingredientId as string));
           const hitIds = new Set(mapped.map((ing) => ing.ingredientId));
+          // 未匹配词表的原料没有 ingredientId，`matches` 表达不了，
+          // 但必须计入缺失，否则它在卡片上完全不可见。
+          const unmappedNames = matchable
+            .filter((ing) => ing.ingredientId === null)
+            .map((ing) => ingredientLabel(ing.rawText));
 
-          if (input.mode === 'manual' && selectedOnly) {
+          if (input.mode === 'manual') {
             // 手动多选：full = 菜谱包含全部所选主食材。
-            const missingIngredientNames = [...selected]
+            const missingSelected = [...selected]
               .filter((id) => !hitIds.has(id))
               .map(ingredientName);
             return {
               recipe,
               matches,
-              missingIngredientNames,
-              matchKind: missingIngredientNames.length === 0 ? 'full' : 'partial',
+              missingIngredientNames: [...missingSelected, ...unmappedNames],
+              matchKind: missingSelected.length === 0 ? 'full' : 'partial',
               recentlyCooked: recentlyCookedFor(recipe.id),
             };
           }
-          // 临期模式（及 expiring 语义）：按库存现状标注有/缺。
-          const missingIngredientNames = matches
-            .filter((match) => !match.hasStock)
-            .map((match) => match.name);
+          // 临期模式：full = 菜谱需要的食材全部有库存。
+          const missingIngredientNames = [
+            ...matches.filter((match) => !match.hasStock).map((match) => match.name),
+            ...unmappedNames,
+          ];
           return {
             recipe,
             matches,
@@ -359,7 +507,7 @@ export function createMockApi() {
           };
         };
 
-        const results = state.recipes.map((recipe) => build(recipe, true));
+        const results = state.recipes.map((recipe) => build(recipe));
         // 排序：完整匹配在前；同组内按最先到期天数升序（无到期日的最后）。
         // 「最近做过」不参与排序——标记不隐藏也不重排（prd.md）。
         const kindRank = (r: Recommendation): number => (r.matchKind === 'full' ? 0 : 1);

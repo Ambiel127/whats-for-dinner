@@ -5,8 +5,11 @@ import type {
   IngredientUpdateInput,
 } from '../../../shared/schemas.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../http/errors.js';
-import { normalizeIngredientName } from '../../../shared/ingredient-names.js';
 import * as repo from './repository.js';
+import { createIngredientResolver, type IngredientResolver } from './resolver.js';
+
+/** 供其它模块（菜谱、推荐）复用解析器类型，避免直接 import `resolver.js`。 */
+export type { IngredientResolver };
 
 /**
  * 常用食材服务：业务规则与事务边界所在。
@@ -26,31 +29,28 @@ export function listIngredients(deps: IngredientDeps): Ingredient[] {
 }
 
 /**
- * 名称匹配阶梯的**唯一入口**（`design.md` §3）。
+ * 名称匹配阶梯的**唯一入口**（`design.md` §3、§5.1）。
  *
- * M2 只实现第 0、1 级：归一化 + 规范名精确相等；未命中返回 `null`。
- * M3 在此扩展第 2 级（`ingredient_aliases` 精确相等）与第 3 级（双向包含，
- * 取最长匹配）。扩展时保持「有序、首个命中即停」，不要在别处另起一套匹配。
+ * 阶梯的有序规则与实现都在 `resolver.ts`——那里能一次性建索引，供菜谱导入
+ * 与推荐这种「一次要解析几千个名字」的场景复用。本函数是单次查询的便捷入口，
+ * 语义与 `createIngredientResolver(db).resolve(name)` 完全一致。
  *
- * 先查原始名（命中即返回，绝大多数情况），再退回归一化比较。归一化相等是
- * 精确相等的超集，因此两条路径不会给出互相矛盾的答案。
+ * 未命中返回 `null`（调用方决定是「缺少食材」还是创建，见 `ensureIngredientForName`）。
  */
 export function resolveIngredientByName(
   deps: IngredientDeps,
   rawName: string,
 ): Ingredient | null {
-  const trimmed = rawName.trim();
-  if (trimmed === '') return null;
+  return createIngredientResolver(deps.db).resolve(rawName);
+}
 
-  const exact = repo.getIngredientByName(deps.db, trimmed);
-  if (exact) return exact;
-
-  const normalized = normalizeIngredientName(trimmed);
-  return (
-    repo
-      .listIngredients(deps.db)
-      .find((ingredient) => normalizeIngredientName(ingredient.name) === normalized) ?? null
-  );
+/**
+ * 批量解析用：建一次索引，解析任意多个名字。
+ * 菜谱导入（372 道 × 约 10 条原料）与推荐必须用这个，不要逐条调
+ * `resolveIngredientByName`——那会产生数千次全表扫描。
+ */
+export function createResolver(deps: IngredientDeps): IngredientResolver {
+  return createIngredientResolver(deps.db);
 }
 
 export function createIngredient(

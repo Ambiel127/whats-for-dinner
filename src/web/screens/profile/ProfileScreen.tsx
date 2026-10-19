@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import { useSession } from '../../hooks/useSession';
+import { useRecipes } from '../../hooks/useRecipes';
 import { AppShell } from '../../components/AppShell';
 import { ROUTES } from '../../routes';
 
@@ -7,11 +8,12 @@ import { ROUTES } from '../../routes';
  * 「我的」：账号信息与会话管理的唯一入口。
  *
  * 退出登录是低频操作，不该占据首页头部的黄金位置；账号相关内容
- * （用户名、会话到期时间）集中在这里。常用食材/单位管理（M2）、
- * 备份状态等信息后续也落在这一页。
+ * （用户名、会话到期时间）集中在这里。菜谱管理（导入 + 手动新增）
+ * 也落在这一页。
  */
 export function ProfileScreen() {
   const { username, logout } = useSession();
+  const recipes = useRecipes();
 
   return (
     <AppShell title="我的">
@@ -54,6 +56,33 @@ export function ProfileScreen() {
           ›
         </span>
       </Link>
+
+      {/* 菜谱管理：不做内容管理后台，只做导入 + 手动新增（design.md §2.2） */}
+      <section className="mt-3 rounded-card border border-border bg-surface p-4">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="text-[14px] font-semibold text-ink">菜谱管理</h2>
+          <span className="text-[12px] text-ink-muted">
+            {recipes.isSuccess ? `共 ${String(recipes.data.length)} 道` : ''}
+          </span>
+        </div>
+        <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">
+          内置菜谱随应用发布；也可以自己新增，或从 JSON 导入。
+        </p>
+        <div className="mt-3 flex gap-3">
+          <Link
+            to={ROUTES.recipeNew}
+            className="flex h-touch-lg flex-1 items-center justify-center rounded-control bg-brand text-[15px] font-semibold text-ink-inverse"
+          >
+            新增菜谱
+          </Link>
+          <Link
+            to={ROUTES.recipeImport}
+            className="flex h-touch-lg flex-1 items-center justify-center rounded-control border border-border-strong bg-surface text-[15px] font-semibold text-ink"
+          >
+            导入 JSON
+          </Link>
+        </div>
+      </section>
 
       {/* 退出：底部大按钮，单手可达；登录可恢复，无需二次确认 */}
       <div className="mt-6">

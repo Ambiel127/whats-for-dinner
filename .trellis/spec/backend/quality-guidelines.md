@@ -188,3 +188,5 @@ scoped to `scripts/**/*.mjs`; the rules stay on for `src/**`.
       with the table description **between the table name and `(`**
       (`database-guidelines.md` → Schema Comments)
 - [ ] Any new dependency is justified against the standard library
+- [ ] A build-time generated artifact is committed, deterministic, and guarded
+      by a non-empty assertion (`generated-assets.md`)

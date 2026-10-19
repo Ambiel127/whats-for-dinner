@@ -11,6 +11,8 @@ export const ROUTES = {
   history: '/history',
   profile: '/profile',
   ingredients: '/ingredients',
+  recipeNew: '/recipes/new',
+  recipeImport: '/recipes/import',
 } as const;
 
 export type RoutePath = (typeof ROUTES)[keyof typeof ROUTES];

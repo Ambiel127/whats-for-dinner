@@ -53,6 +53,7 @@ the JSON API and the built frontend bundle. See `design.md` §3.
 | [Error Handling](./error-handling.md) | Error taxonomy, the response envelope, provider failures |
 | [Logging Guidelines](./logging-guidelines.md) | Levels, what must never be logged, request IDs |
 | [Quality Guidelines](./quality-guidelines.md) | Forbidden patterns, test requirements, review checklist |
+| [Generated Assets](./generated-assets.md) | Build-time artifacts: what is committed, determinism, the empty-seed guard |
 
 ---
 
@@ -108,7 +109,7 @@ Recorded so they are not "fixed" by a future contributor:
 ```
 
 - `npm run typecheck` → `tsc -p tsconfig.server.json && tsc -p tsconfig.web.json`
-- `npm run build:server` → `tsc6 -p tsconfig.build.json && node scripts/copy-migrations.mjs`
+- `npm run build:server` → `tsc6 -p tsconfig.build.json && node scripts/copy-runtime-assets.mjs`
 
 `tsconfig.base.json` sets `noEmit: true`; `tsconfig.build.json` is the only config that flips it back on. If you add a script that compiles, decide explicitly which binary it needs. `vite build` does **not** type-check, so a green build is not evidence that the types are clean — `npm run typecheck` is the gate.
 

@@ -1,7 +1,9 @@
-{"file":".trellis/tasks/09-29-wfd-product-planning/prd.md","reason":"Verify each M3 acceptance criterion: full-match priority, partial labelling, expiry ordering not framed as safety, recently-cooked not reordering."}
-{"file":".trellis/tasks/09-29-wfd-product-planning/design.md","reason":"Confirm the RecipeSource boundary is real: swapping the source must not require changing inventory or recommendation models."}
-{"file":".trellis/spec/backend/directory-structure.md","reason":"Check no provider-name branching in the service layer and no cross-module repository imports."}
-{"file":".trellis/spec/backend/database-guidelines.md","reason":"Review that no unlicensed recipe payload is persisted and that migrations are immutable."}
-{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Confirm fixture-only tests (no live provider calls) and that each data-integrity invariant has a test."}
-{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Review the empty-state path when stock is empty or no recipe matches, and the four states on the recommendation screen."}
-{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Review the alias-mapping data flow from inventory item name to normalized recipe ingredient."}
+{"file": ".trellis/tasks/09-29-wfd-product-planning/prd.md", "reason": "Verify each M3 acceptance criterion: full-match priority, partial labelling, expiry ordering not framed as safety, recently-cooked not reordering."}
+{"file": ".trellis/tasks/09-29-wfd-product-planning/design.md", "reason": "Confirm the RecipeSource boundary is real: swapping the source must not require changing inventory or recommendation models."}
+{"file": ".trellis/tasks/10-14-m3-recipes-recommend/design.md", "reason": "Verify each design decision landed: build-time JSON, isTool marking, no images, nullable source url, import must not create ingredients."}
+{"file": ".trellis/tasks/10-14-m3-recipes-recommend/research/chinese-recipe-projects.md", "reason": "Verify the licence chain claim (Unlicense + PR template) and that no scraping was introduced."}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "Check no provider-name branching in the service layer and no cross-module repository imports."}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "Review that no unlicensed recipe payload is persisted and that migrations are immutable."}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Confirm fixture-only tests (no live provider calls) and that each data-integrity invariant has a test."}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Review the empty-state path when stock is empty or no recipe matches, and the four states on the recommendation screen."}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Review the alias-mapping data flow from inventory item name to normalized recipe ingredient."}

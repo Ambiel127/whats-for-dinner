@@ -46,6 +46,36 @@ export function getIngredientByName(db: Db, name: string): Ingredient | null {
   return row ? toIngredient(row) : null;
 }
 
+/**
+ * 别名精确匹配（匹配阶梯第 2 级）。`ingredient_aliases.alias` 是主键，
+ * 一个别名只指向一条规范化食材。M3 只读：不预置别名，也不在导入时创建。
+ */
+export function getIngredientByAlias(db: Db, alias: string): Ingredient | null {
+  const row = db
+    .prepare(
+      `SELECT i.* FROM ingredient_aliases a
+       JOIN ingredients i ON i.id = a.ingredient_id
+       WHERE a.alias = ?`,
+    )
+    .get(alias) as IngredientRow | undefined;
+  return row ? toIngredient(row) : null;
+}
+
+/**
+ * 全部别名及其指向的规范名。供 `resolver.ts` 一次性建索引（避免逐条查库）。
+ * 别名表只读：M3 不预置别名，也不在菜谱导入时创建。
+ */
+export function listAliases(db: Db): Array<{ alias: string; ingredientName: string }> {
+  return db
+    .prepare(
+      `SELECT a.alias AS alias, i.name AS ingredientName
+       FROM ingredient_aliases a
+       JOIN ingredients i ON i.id = a.ingredient_id
+       ORDER BY a.alias`,
+    )
+    .all() as Array<{ alias: string; ingredientName: string }>;
+}
+
 export function insertIngredient(
   db: Db,
   ingredient: { id: string; name: string; defaultUnit: string; createdAt: string },

@@ -107,10 +107,10 @@ export const InventoryItemSchema = z.object({
 
 // ---------- Recipes ----------
 export const RecipeSourceSchema = z.object({
-  provider: z.string(),        // 'local' | 'juhe' | 'spoonacular' | ...
+  provider: z.string(),        // 'howtocook' | 'manual' | 'juhe' | ...
   sourceId: z.string(),
   title: z.string(),
-  url: z.string().url(),
+  url: z.string().url().nullable(), // 可空：手动新增的菜谱没有外部来源链接
   attributionText: z.string(), // 必须原样展示的署名文案
   license: z.string(),         // 该条记录的授权标识；未知则不得持久化
 });

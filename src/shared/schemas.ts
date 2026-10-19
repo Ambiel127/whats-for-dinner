@@ -177,10 +177,11 @@ export type IngredientUpdateInput = z.infer<typeof IngredientUpdateInputSchema>;
 // ---------- 菜谱 ----------
 
 export const RecipeSourceSchema = z.object({
-  provider: z.string(), // 'local' | 'juhe' | 'spoonacular' | ...
+  provider: z.string(), // 'howtocook' | 'manual' | 'juhe' | 'spoonacular' | ...
   sourceId: z.string(),
   title: z.string(),
-  url: z.url(),
+  // 可空：手动新增的菜谱没有外部来源链接。合成 URL 会在数据里写入一个假事实。
+  url: z.url().nullable(),
   attributionText: z.string(), // 必须原样展示的署名文案
   license: z.string(), // 该条记录的授权标识；未知则不得持久化
 });
@@ -217,6 +218,21 @@ export const RecommendInputSchema = z.object({
 });
 export type RecommendInput = z.infer<typeof RecommendInputSchema>;
 
+/**
+ * 推荐查询的 query 参数。`ingredientIds` 在 URL 里是重复参数
+ * （`?ingredientIds=a&ingredientIds=b`），Fastify 解析为数组；单个参数则是
+ * 字符串，这里统一成数组。产出与 `RecommendInput` 同形。
+ */
+export const RecommendQuerySchema = z.object({
+  mode: z.enum(['expiring', 'manual']),
+  ingredientIds: z.preprocess(
+    (value: unknown) =>
+      value === undefined ? [] : Array.isArray(value) ? (value as unknown[]) : [value],
+    z.array(z.string()),
+  ),
+});
+export type RecommendQuery = z.infer<typeof RecommendQuerySchema>;
+
 export const IngredientMatchSchema = z.object({
   ingredientId: z.string(),
   name: z.string(),
@@ -240,6 +256,87 @@ export const RecommendationSchema = z.object({
   recentlyCooked: RecentlyCookedSchema,
 });
 export type Recommendation = z.infer<typeof RecommendationSchema>;
+
+/**
+ * 推荐查询的响应。`results` 已按「完整匹配优先、再按最先到期天数升序」排好，
+ * 数组顺序即展示顺序；`partial` 表示结果里存在部分匹配项，供前端决定是否
+ * 明确标注「备选」。形状与前端 `client.ts` 的 `RecommendResult` 一致。
+ */
+export const RecommendResponseSchema = z.object({
+  results: z.array(RecommendationSchema),
+  partial: z.boolean(),
+});
+export type RecommendResponse = z.infer<typeof RecommendResponseSchema>;
+
+// ---------- 菜谱导入 / 手动新增（M3） ----------
+//
+// 三条录入路径（HowToCook 种子 / JSON 导入 / 应用内表单）产出同一个
+// `RecipeImportInput`，由服务端**同一个写入函数**落库（design.md §3.1）。
+// 导入格式以内部 DTO 为准，不直接采用 schema.org 字段名。
+
+/**
+ * 允许落库的授权标识白名单。`license` 缺失或不在其中 → 导入被拒绝
+ * （父 design.md §4.2 硬约束：未知授权不得持久化）。比较时忽略大小写。
+ */
+export const KNOWN_RECIPE_LICENSES = [
+  'Unlicense',
+  'CC0-1.0',
+  'CC-BY-4.0',
+  'CC-BY-SA-4.0',
+  'MIT',
+  'self-authored',
+] as const;
+
+/** 导入/手动新增的一条原料。`ingredientId` 由服务端只读解析，客户端不得提供。 */
+export const RecipeImportIngredientSchema = z.object({
+  name: z.string().min(1, { error: '食材名不能为空' }).max(200),
+  // 原文；缺省时服务端用 name 兜底
+  rawText: z.string().min(1).max(500).optional(),
+  sourceQuantity: z.number().nullable().optional(),
+  sourceUnit: UnitSchema.nullable().optional(),
+  // 工具行标记；缺省时服务端按词表判定
+  isTool: z.boolean().optional(),
+});
+export type RecipeImportIngredient = z.infer<typeof RecipeImportIngredientSchema>;
+
+export const RecipeImportInputSchema = z.object({
+  title: z.string().min(1, { error: '菜谱标题不能为空' }).max(200),
+  category: z.string().max(64).nullable().optional(),
+  summary: z.string().max(2000).nullable().optional(),
+  provider: z.string().min(1).max(64),
+  // 缺省时服务端生成（手动新增）
+  sourceId: z.string().min(1).max(200).optional(),
+  sourceUrl: z.url().nullable().optional(),
+  attributionText: z.string().min(1, { error: '必须填写署名文案' }).max(500),
+  license: z.string().min(1, { error: '必须声明授权标识' }).max(64),
+  imageUrl: z.url().nullable().optional(),
+  ingredients: z.array(RecipeImportIngredientSchema).default([]),
+  steps: z.array(z.string().min(1).max(2000)).default([]),
+});
+export type RecipeImportInput = z.infer<typeof RecipeImportInputSchema>;
+
+/**
+ * JSON 导入的请求体：接受单条、裸数组、或 `{ recipes: [...] }`（种子产物形状）。
+ * 条目本身用 `unknown`，由服务端逐条校验并汇总失败原因，而不是整批 400。
+ */
+export const RecipeImportRequestSchema = z.union([
+  RecipeImportInputSchema,
+  z.array(z.unknown()).min(1, { error: '至少要有一条菜谱' }),
+  z.object({ recipes: z.array(z.unknown()).min(1, { error: '至少要有一条菜谱' }) }),
+]);
+export type RecipeImportRequest = z.infer<typeof RecipeImportRequestSchema>;
+
+export const RecipeImportFailureSchema = z.object({
+  index: z.number().int().nonnegative(),
+  reason: z.string(),
+});
+export type RecipeImportFailure = z.infer<typeof RecipeImportFailureSchema>;
+
+export const RecipeImportResultSchema = z.object({
+  imported: z.number().int().nonnegative(),
+  failures: z.array(RecipeImportFailureSchema),
+});
+export type RecipeImportResult = z.infer<typeof RecipeImportResultSchema>;
 
 // ---------- 扣减 / 撤销 ----------
 

@@ -5,9 +5,12 @@ import {
   IngredientSchema,
   InventoryItemSchema,
   InventoryListResponseSchema,
+  RecipeImportResultSchema,
+  RecipeSchema,
+  RecommendResponseSchema,
   SessionResponseSchema,
 } from '../../shared/schemas';
-import { ApiRequestError, notifyUnauthorized, type ApiClient, type RecommendResult } from './client';
+import { ApiRequestError, notifyUnauthorized, type ApiClient } from './client';
 
 /**
  * 同源 JSON 实现。
@@ -139,15 +142,28 @@ export const httpApi = {
   },
 
   recipe: {
-    // M3 才接入菜谱源。live 模式下应用只有库存，未实现的域按 M2 prd.md
-    // 「返回文档化的空态」处理，而不是发一个注定 404 的请求——那会让
-    // 屏幕显示「找不到这条记录」，把「还没做」误报成「出错了」。
-    // M3 落地时把下面两个方法换回真实请求。
-    get: async (_id) => {
-      throw new ApiRequestError('not_implemented', '菜谱功能尚未开放。', 501);
-    },
-    recommend: async (_input) => {
-      return { results: [], partial: false } satisfies RecommendResult;
+    list: () => request('/api/recipes', z.array(RecipeSchema)),
+
+    get: (id) => request(`/api/recipes/${encodeURIComponent(id)}`, RecipeSchema),
+
+    create: (input) =>
+      request('/api/recipes', RecipeSchema, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+
+    import: (input) =>
+      request('/api/recipes/import', RecipeImportResultSchema, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+
+    recommend: async (input) => {
+      // `ingredientIds` 在 URL 里是重复参数，与服务端 `RecommendQuerySchema`
+      // 的归一化对应；空数组时一个参数都不带。
+      const params = new URLSearchParams({ mode: input.mode });
+      for (const id of input.ingredientIds) params.append('ingredientIds', id);
+      return request(`/api/recommend?${params.toString()}`, RecommendResponseSchema);
     },
   },
 

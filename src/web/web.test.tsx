@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InventoryApi } from './lib/client';
+import type * as LibModule from './lib';
 
 /**
  * 屏幕测试一律走 `api.mock`，不发任何网络请求。
@@ -13,20 +14,23 @@ const recommendMock = vi.fn<(input: { mode: 'expiring' | 'manual'; ingredientIds
 let mockRecipeRecommend: (input: { mode: 'expiring' | 'manual'; ingredientIds: string[] }) => Promise<unknown> = () => Promise.resolve({ results: [] });
 /** 真实 mock 的库存 list（fixtures 种子数据），供需要完整行为语义的用例透传。 */
 let mockInventoryList: InventoryApi['list'] = () => Promise.resolve([]);
-vi.mock('./lib', async () => {
+vi.mock('./lib', async (importOriginal) => {
+  // 展开真实模块：`ApiRequestError`、`errorMessage` 等被屏幕直接 import 的
+  // 导出必须存在。`isolate: false` 下 mock 注册表按 worker 共享，少一个导出
+  // 就会在别的测试文件里报「No X export is defined on the mock」。
+  const actual = await importOriginal<typeof LibModule>();
   const { createMockApi } = await import('./lib/mock');
   const mock = createMockApi();
   mockRecipeRecommend = mock.recipe.recommend;
   mockInventoryList = mock.inventory.list;
   return {
+    ...actual,
     api: {
       ...mock,
       inventory: { ...mock.inventory, list: listMock },
       recipe: { ...mock.recipe, recommend: recommendMock },
     },
     setUnauthorizedListener: () => {},
-    errorMessage: (error: unknown) =>
-      error instanceof Error ? error.message : '出错了，请稍后重试',
   };
 });
 

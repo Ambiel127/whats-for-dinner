@@ -29,6 +29,9 @@ export default tseslint.config(
       '.pi/**',
       'data/**',
       'backups/**',
+      // 手写的 .mjs 类型声明：不在任何 tsconfig 项目内，由 scripts/*.mjs 的
+      // 测试消费。声明文件不参与 lint（与 tsconfig 的 exclude 保持一致）。
+      'scripts/**/*.d.mts',
     ],
   },
 

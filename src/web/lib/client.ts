@@ -10,6 +10,9 @@ import type {
   InventoryUpdateInput,
   OcrCandidates,
   Recipe,
+  RecipeImportInput,
+  RecipeImportRequest,
+  RecipeImportResult,
   RecommendInput,
   Recommendation,
   SessionResponse,
@@ -53,7 +56,16 @@ export interface InventoryApi {
 }
 
 export interface RecipeApi {
+  /** 全部菜谱。来源无关：屏幕不关心是内置种子还是手动新增。 */
+  list(): Promise<Recipe[]>;
   get(id: string): Promise<Recipe>;
+  /** 应用内手动新增一条菜谱。 */
+  create(input: RecipeImportInput): Promise<Recipe>;
+  /**
+   * JSON 导入。接受单条、裸数组、或 `{ recipes: [...] }`；
+   * 逐条校验并汇总失败原因，而不是整批拒绝。
+   */
+  import(input: RecipeImportRequest): Promise<RecipeImportResult>;
   recommend(input: RecommendInput): Promise<RecommendResult>;
 }
 

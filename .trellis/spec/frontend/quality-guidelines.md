@@ -104,6 +104,47 @@ over test ids; it asserts the accessibility contract at the same time.
 
 ---
 
+## Common Mistakes
+
+### 1. `user.type` mangles a JSON textarea
+
+**Symptom**: A test that pastes recipe JSON throws, or submits a string with
+characters missing.
+
+**Cause**: `{`, `[` and `{{` are **key descriptors** in `userEvent.type`, not
+literal characters. Typing JSON through it is interpreted as a key sequence.
+
+**Fix**: Use `fireEvent.change(textarea, { target: { value: json } })` for
+paste-style input. Keep `user.type` for ordinary text fields, where it is the
+better simulation.
+
+**Prevention**: Any field whose content is structured data (JSON, dates,
+numbers) is set, not typed.
+
+### 2. The segmented control is a tablist, not a row of buttons
+
+**Symptom**: `getByRole('button', { name: '按到期日' })` finds nothing, even
+though the control is visibly rendered.
+
+**Cause**: `components/SegmentedTabs.tsx` renders `role="tablist"` with
+`role="tab"` children.
+
+**Fix**: Query `getByRole('tab', { name: … })`. This also asserts the
+accessibility contract, which is the reason to query by role at all.
+
+### 3. A label that appears on every card needs a card scope
+
+**Symptom**: `getByText('缺少')` throws "found multiple elements".
+
+**Cause**: Recommendation cards each render their own `已有` / `缺少` labels.
+
+**Fix**: Scope to the card — `within(card).getByText('缺少')` — and assert
+**ordering** with `a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING`
+rather than by DOM index, so the assertion states the rule (full before partial)
+instead of an incidental position.
+
+---
+
 ## Machine-Readable Checks
 
 The AI sub-agents run these before reporting completion. A PR is not ready

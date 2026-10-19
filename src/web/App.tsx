@@ -9,7 +9,9 @@ import { InventoryFormScreen } from './screens/inventory/InventoryFormScreen';
 import { InventoryListScreen } from './screens/inventory/InventoryListScreen';
 import { IngredientsScreen } from './screens/ingredients/IngredientsScreen';
 import { RecipeDetailScreen } from './screens/recipes/RecipeDetailScreen';
-import { RecommendScreen } from './screens/placeholder/PlaceholderScreens';
+import { RecipeFormScreen } from './screens/recipes/RecipeFormScreen';
+import { RecipeImportScreen } from './screens/recipes/RecipeImportScreen';
+import { RecommendScreen } from './screens/recommend/RecommendScreen';
 import { ProfileScreen } from './screens/profile/ProfileScreen';
 import { SessionProvider, useSession } from './hooks/useSession';
 import {
@@ -112,6 +114,22 @@ export function AppRoutes() {
         element={
           <RequireSession>
             <RecommendScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path={ROUTES.recipeNew}
+        element={
+          <RequireSession>
+            <RecipeFormScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path={ROUTES.recipeImport}
+        element={
+          <RequireSession>
+            <RecipeImportScreen />
           </RequireSession>
         }
       />

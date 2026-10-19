@@ -5,13 +5,19 @@ coverage/
 *.local
 
 # 运行时数据与备份：绝不进仓库。
-data/
-backups/
+# 必须锚定到仓库根：不写前导 `/` 时 `data/` 会连带匹配 `src/server/data/`，
+# 而那是构建期生成、**必须进版本库**的种子菜谱产物（design.md §3.2）。
+/data/
+/backups/
 
 # 部署凭据：只有 .env.example 可以提交。
 .env
 .env.*
 !.env.example
+
+# HowToCook 源仓库：由 `scripts/import-howtocook.mjs` 读取，产物
+# `src/server/data/recipes.json` 已进版本库，上游仓库本身不进。
+/vendor/
 
 *.log
 .DS_Store

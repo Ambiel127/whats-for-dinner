@@ -14,7 +14,11 @@ import { errorHandler } from './http/error-handler.js';
 import { registerAuthRoutes } from './modules/auth/routes.js';
 import { registerIngredientRoutes } from './modules/ingredients/routes.js';
 import { registerInventoryRoutes } from './modules/inventory/routes.js';
+import { registerRecipeRoutes } from './modules/recipes/routes.js';
+import { loadSeedRecipes } from './modules/recipes/seed.js';
+import { seedRecipesIfEmpty } from './modules/recipes/service.js';
 import { createLocalRecipeSource } from './modules/recipes/sources/local.js';
+import { registerRecommendRoutes } from './modules/recommend/routes.js';
 import { registerStatic } from './static.js';
 import { isProduction, type Env } from './env.js';
 
@@ -92,6 +96,23 @@ export async function buildApp(options: BuildOptions): Promise<BuiltApp> {
   registerInventoryRoutes(app, { db, now, newId });
   registerIngredientRoutes(app, { db, now, newId });
 
+  // 菜谱与推荐共用同一组依赖；`RecipeSource` 是菜谱内容的边界（`design.md` §3）。
+  const recipeDeps = { db, now, newId };
+  const recipeSource = createLocalRecipeSource(recipeDeps);
+  registerRecipeRoutes(app, { ...recipeDeps, source: recipeSource });
+  registerRecommendRoutes(app, recipeDeps);
+
+  // 种子内容（HowToCook，The Unlicense）只在空库时导入一次；已有菜谱则不动。
+  // 文件缺失时 `loadSeedRecipes` 返回空数组：产品仍可运行（手动新增 + JSON 导入），
+  // 只是推荐覆盖面为零——明确记录，不静默降级。
+  const seedItems = loadSeedRecipes();
+  const seeded = seedRecipesIfEmpty(recipeDeps, seedItems);
+  if (seeded > 0) {
+    app.log.info({ seeded }, 'seeded built-in recipes');
+  } else if (seedItems.length === 0) {
+    app.log.warn('built-in recipe seed file is missing or empty; recommendations will be empty');
+  }
+
   app.get('/api/health', () => {
     return HealthResponseSchema.parse({
       status: 'ok',
@@ -99,10 +120,6 @@ export async function buildApp(options: BuildOptions): Promise<BuiltApp> {
       uptimeSeconds: Math.round(process.uptime()),
     });
   });
-
-  // 菜谱来源的边界先固定，M0 只登记 provider；不含任何内容。
-  const recipeSource = createLocalRecipeSource();
-  app.log.info({ recipeProvider: recipeSource.provider }, 'recipe source registered');
 
   const webDistDir = env.WEB_DIST_DIR ?? (prod ? resolve('dist/web') : null);
   // `@fastify/static` 要求绝对路径；环境变量里给相对路径是常见错误。
