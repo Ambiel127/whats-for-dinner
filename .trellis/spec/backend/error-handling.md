@@ -190,3 +190,17 @@ scraping" branch to write.
    an `Error` subclass.
 8. **A `catch` that logs at `error` for an expected 4xx.** Routine 401s would
    drown the log. Expected outcomes log at `info` or `warn`.
+9. **A path-parameter name that does not match the schema key.**
+   `app.post('/api/consumption/:eventId/undo')` + `IdParamSchema.safeParse(
+   req.params)` always fails, because `req.params` is `{ eventId }` and the
+   schema requires `{ id }`. The user sees `validation_failed` / 400 on a route
+   whose entity exists — and the automated undo test passes anyway when it
+   builds fixtures with non-`id`-shaped ids. Keep the param name equal to the
+   schema key (`:id`), and let a 404 be the only "wrong id" answer.
+10. **A body-less `POST` that still declares `content-type: application/json`.**
+    Fastify rejects it with `FST_ERR_CTP_EMPTY_JSON_BODY` before the handler
+    runs, which the central handler maps to a 400 `validation_failed` — so a
+    clean `POST /api/.../undo` with no payload looks like a validation bug.
+    Set `content-type` only when a body is actually sent
+    (`src/web/lib/http.ts` → `fetchPayload` does exactly this: the header is
+    added only when `typeof init?.body === 'string'`).

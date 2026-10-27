@@ -62,3 +62,28 @@
 **待办：**
 - M4 做菜扣减与撤销（`10-14-m4-consumption`，planning）——v1.0 最后一个里程碑。
 - 匹配率是内容运营问题：HowToCook 1010 个去重食材名 vs 用户库存几十条，初始「缺少食材」标签会偏多。M3 验收的是机制正确，不是匹配率达标；改善靠用户手动建别名。
+---
+
+## 2026-10-27 — M4 做菜扣减与撤销
+
+**Task:** `.trellis/tasks/10-14-m4-consumption`
+
+**完成：**
+- **事件模型已存在**（M0 落地的 `003_consumption.sql`），M4 只补读写：`consumption_events` / `consumption_event_items` 两表直接用，无需新迁移。
+- **`src/server/modules/consumption/`** 四件套：`routes.ts` / `service.ts` / `repository.ts` / `consumption.test.ts`（13 个集成测试）。`confirm` 单事务校验+扣减+写事件，任一件失败整事务回滚；`undo` 加回**实际扣减量**、写反向事件、原事件 `status` 翻 `undone`——历史行永不删除，绝不用重放事件重算库存。
+- **撤销天然取消「最近做过」**：`recommend` 按 `status='applied'` 且无反查事件派生标记，翻转状态即自动生效，无需额外联动代码。
+- **前端接通真实 API**：`src/web/lib/http.ts` 的 consumption 域从 `not_implemented` 501 换成真实调用（`ConsumeConfirmScreen` / `ConsumeHistoryScreen` 的 hook 原本就在，契约一接通即生效）。
+- **幂等边界（有意为之）**：不引入幂等键。全局 mutation `retry: false`，一次点击一次请求；两次相同 confirm 是两条独立事件，`design.md` 已认定为可接受语义。**撤销幂等**才靠状态翻转（第二次 409，撤销事件本身 404）。
+- 门禁全绿：typecheck / lint / 19 files 236 tests / build（`seed recipes: 372`）。
+- **真实进程端到端复验**（`dist` 起在 :3100，临时数据目录）：登录 → 建库存 → 确认扣减 201 → 库存 4→2、10→8 → `recentlyCooked` 出现 `expiresAt = +14d` → 撤销 201 → 库存 2→4、8→10 → 标记回到 null → 历史两条且原事件 `undone` → 二次撤销 409。链路无断点。
+
+**踩到的坑（已写进 spec）：**
+- **路由参数名必须等于 `IdParamSchema` 的 key**：`/api/consumption/:eventId/undo` + `safeParse(req.params)` 恒失败返回 400（不是 404），而集成测试因为 fixture id 形状不同照样绿。改 `:id` 解决。已记入 `spec/backend/error-handling.md`。
+- **无 body 的 POST 不能带 `content-type: application/json`**：Fastify 直接 `FST_ERR_CTP_EMPTY_JSON_BODY` → 被映射成 400 `validation_failed`，看着像参数校验 bug。`fetchPayload` 只在 `typeof body === 'string'` 时才加头。已记入前后端两份 spec。
+- **集成测试 payload 必须带齐 schema 所有 key**：`z.string().nullable()` 不收 `undefined`，漏 `recipeSource` 得到的是 400 而非测试想断言的 404/422，10 个测试一起红，容易误判成服务端 bug。已记入 `spec/backend/quality-guidelines.md`。
+- **`ctx.build({ newId })` 与模块注入必须用同一个 `newId`**：两个 `idSeq()` 会让测试自造 fixture 撞上服务端生成 id（`UNIQUE constraint failed: recipes.id`）。
+- **spec 里一条旧不变量与 M4 决策冲突**：Data-Integrity 表原来写「两次相同 confirm 不产生两条 applied 事件」，而 `design.md` 明确不引入幂等键。已把该行改写成实际情况，避免 spec 承诺产品没有的行为。
+
+**待办：**
+- v1.0 部署：`docker compose up --build` 到真域名 + 备份恢复演练 + iPhone 真机验收（`spec/frontend/quality-guidelines.md` → Manual Verification 的条目）。
+- 父任务 `implement.md` 的 M4 里程碑状态待随部署完成一并更新。

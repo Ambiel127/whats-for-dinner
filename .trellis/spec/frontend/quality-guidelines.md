@@ -143,6 +143,27 @@ accessibility contract, which is the reason to query by role at all.
 rather than by DOM index, so the assertion states the rule (full before partial)
 instead of an incidental position.
 
+### 4. `content-type: application/json` on a request with no body
+
+**Symptom**: `POST /api/consumption/:id/undo` returns 400 `validation_failed`
+in the browser, while the route's own integration test is green and the service
+works when called directly.
+
+**Cause**: The header was set unconditionally. Fastify rejects a JSON-declared
+request with an empty body (`FST_ERR_CTP_EMPTY_JSON_BODY`) before the handler
+runs, so the failure looks like payload validation.
+
+**Fix**: In `src/web/lib/http.ts` → `fetchPayload`, attach the header **only**
+when a JSON string body exists:
+
+```ts
+const headers =
+  typeof init?.body === 'string' ? { 'content-type': 'application/json' } : undefined;
+```
+
+This also leaves `FormData` uploads to set their own multipart boundary. When a
+body-less POST 400s, suspect the header before the handler.
+
 ---
 
 ## Machine-Readable Checks

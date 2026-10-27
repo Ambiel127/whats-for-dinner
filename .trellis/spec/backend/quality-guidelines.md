@@ -82,10 +82,11 @@ These are the invariants the product depends on. Each one gets a test:
 | Stock never goes negative | Deducting more than remains clamps to the remainder and records the applied amount |
 | Undo restores exactly what moved | Undo adds back the *applied* quantity, not the requested one |
 | Undo is non-destructive | The original event row still exists with status `undone`, and a reversing event exists |
+| Double undo is a conflict | A second undo of the same event returns 409 and adds nothing back; undoing a reversing event returns 404 |
 | Manual correction leaves history intact | Correcting a quantity writes no event and does not alter prior events |
 | Zero quantity hides but does not delete | The item is absent from the list and still present with its history |
 | Recently-cooked is derived | `applied` within 14 days counts; `undone` does not; the boundary at exactly 14 days is tested |
-| No double deduction | Two identical confirm requests do not produce two applied events for one intent |
+| No silent double deduction | Mutations are never auto-retried (`retry: false` globally), and a second `confirm` is two independent events — an accepted product decision, not a deduplicated request (`M4 design.md` → 幂等/并发) |
 | Expired stock stays available | An item past its expiry date still appears and can still be recommended |
 | Units are never converted | A recipe asking for `克` against stock in `个` produces a reference amount and no prefilled quantity |
 | Session expiry slides on the wire, not only in the database | An authenticated request re-issues `wfd_session` with a fresh `Max-Age`; logout emits only the cleared cookie |
@@ -117,6 +118,20 @@ const service = createConsumptionService(db, { now, newId });
   error handler.
 - Assert the error envelope shape for at least one case per code.
 - Assert that an unauthenticated request to every `/api/*` route returns 401.
+- Build the app through `createTestContext()` + `ctx.build({ now, newId })`, and
+  `await ctx.cleanup()` in `afterEach`. **Pass the same `newId` into the module
+  under test as into `build()`** — a second `idSeq()` makes the test's own
+  fixture ids collide with the ones the service generates (`UNIQUE constraint
+  failed`), which reads like a service bug but is a harness bug.
+- **Send every key of the input schema.** A `z.string().nullable()` field
+  rejects `undefined`; omitting `recipeId`/`recipeSource`/`recipeTitle` from a
+  `POST /api/consumption` payload produces a 400 on `field: 'recipeSource'`,
+  not the 404/422 the test was written to assert. When a payload-level 400
+  shows up where the test expects a domain error, diff the payload against
+  `src/shared/schemas.ts` before touching the service.
+- Seed related rows through the owning module's write function
+  (`writeRecipe()`, not a hand-written `INSERT INTO recipes`), so a schema
+  change breaks in one place instead of in every test.
 
 **Forbidden in tests:**
 

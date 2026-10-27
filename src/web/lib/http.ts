@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
   ApiErrorSchema,
+  ConsumptionEventSchema,
+  ConsumptionHistoryResponseSchema,
   HealthResponseSchema,
   IngredientSchema,
   InventoryItemSchema,
@@ -168,17 +170,18 @@ export const httpApi = {
   },
 
   consumption: {
-    // M4 才实现扣减与撤销。写操作绝不能假装成功，否则界面会以为库存
-    // 已经扣了；明确报错并给出可行动文案。
-    confirm: async (_input) => {
-      throw new ApiRequestError('not_implemented', '扣减功能尚未开放。', 501);
-    },
-    undo: async (_eventId) => {
-      throw new ApiRequestError('not_implemented', '撤销功能尚未开放。', 501);
-    },
+    confirm: (input) =>
+      request('/api/consumption', ConsumptionEventSchema, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    undo: (eventId) =>
+      request(`/api/consumption/${encodeURIComponent(eventId)}/undo`, ConsumptionEventSchema, {
+        method: 'POST',
+      }),
     history: async () => {
-      // 读路径：M4 之前不存在任何扣减事件，空列表就是真实答案。
-      return [];
+      const body = await request('/api/consumption/history', ConsumptionHistoryResponseSchema);
+      return body.events;
     },
   },
 

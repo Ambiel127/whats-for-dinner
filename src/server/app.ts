@@ -12,6 +12,7 @@ import { getMigrationVersion, migrate } from './db/migrate.js';
 import { createAuthPlugin } from './http/auth-plugin.js';
 import { errorHandler } from './http/error-handler.js';
 import { registerAuthRoutes } from './modules/auth/routes.js';
+import { registerConsumptionRoutes } from './modules/consumption/routes.js';
 import { registerIngredientRoutes } from './modules/ingredients/routes.js';
 import { registerInventoryRoutes } from './modules/inventory/routes.js';
 import { registerRecipeRoutes } from './modules/recipes/routes.js';
@@ -95,6 +96,7 @@ export async function buildApp(options: BuildOptions): Promise<BuiltApp> {
 
   registerInventoryRoutes(app, { db, now, newId });
   registerIngredientRoutes(app, { db, now, newId });
+  registerConsumptionRoutes(app, { db, now, newId });
 
   // 菜谱与推荐共用同一组依赖；`RecipeSource` 是菜谱内容的边界（`design.md` §3）。
   const recipeDeps = { db, now, newId };

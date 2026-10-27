@@ -85,28 +85,92 @@ describe('live 模式下的菜谱请求（M3 已接入）', () => {
   });
 });
 
-describe('live 模式下未实现的域', () => {
-  it('做菜记录返回空列表，而不是 404', async () => {
-    await expect(httpApi.consumption.history()).resolves.toEqual([]);
+describe('live 模式下的做菜记录（M4 已接入）', () => {
+  const fetchMock = vi.fn();
+
+  function stubFetch(payload: unknown, status = 200): void {
+    fetchMock.mockResolvedValue({
+      ok: status >= 200 && status < 300,
+      status,
+      text: async () => JSON.stringify(payload),
+    });
+  }
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
   });
 
-  it('扣减确认明确报「尚未开放」，绝不假装成功', async () => {
-    await expectNotImplemented(
-      () =>
-        httpApi.consumption.confirm({
+  it('扣减确认 POST 到 /api/consumption，透传请求体，并解析事件', async () => {
+    stubFetch({
+      id: 'ev1',
+      status: 'applied',
+      recipeId: 'r1',
+      recipeSource: 'manual',
+      recipeTitle: '番茄炒蛋',
+      items: [{ inventoryItemId: 'i1', quantity: 2, unit: '个' }],
+      occurredAt: '2026-10-16T00:00:00.000Z',
+      reversesEventId: null,
+    });
+
+    const event = await httpApi.consumption.confirm({
+      recipeId: 'r1',
+      recipeSource: 'manual',
+      recipeTitle: '番茄炒蛋',
+      items: [{ inventoryItemId: 'i1', quantity: 2, unit: '个' }],
+    });
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/consumption');
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: 'POST' });
+    expect(event.id).toBe('ev1');
+    expect(event.status).toBe('applied');
+  });
+
+  it('撤销 POST 到 /api/consumption/:id/undo，路径参数转义', async () => {
+    stubFetch({
+      id: 'ev2',
+      status: 'undone',
+      recipeId: null,
+      recipeSource: null,
+      recipeTitle: null,
+      items: [{ inventoryItemId: 'i1', quantity: 2, unit: '个' }],
+      occurredAt: '2026-10-16T00:01:00.000Z',
+      reversesEventId: 'ev1',
+    });
+
+    const event = await httpApi.consumption.undo('a b');
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/consumption/a%20b/undo');
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: 'POST' });
+    expect(event.status).toBe('undone');
+    expect(event.reversesEventId).toBe('ev1');
+  });
+
+  it('历史读取 /api/consumption/history，返回 events 数组', async () => {
+    stubFetch({
+      events: [
+        {
+          id: 'ev1',
+          status: 'applied',
           recipeId: 'r1',
-          recipeSource: null,
-          recipeTitle: null,
-          items: [],
-        }),
-      '扣减',
-    );
-  });
+          recipeSource: 'manual',
+          recipeTitle: '番茄炒蛋',
+          items: [{ inventoryItemId: 'i1', quantity: 2, unit: '个' }],
+          occurredAt: '2026-10-16T00:00:00.000Z',
+          reversesEventId: null,
+        },
+      ],
+    });
 
-  it('撤销明确报「尚未开放」', async () => {
-    await expectNotImplemented(() => httpApi.consumption.undo('e1'), '撤销');
-  });
+    const events = await httpApi.consumption.history();
 
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/consumption/history');
+    expect(events).toHaveLength(1);
+    expect(events[0]?.id).toBe('ev1');
+  });
+});
+
+describe('live 模式下仍未实现的域', () => {
   it('OCR 明确报「尚未开放」，并保留手动录入路径', async () => {
     await expectNotImplemented(() => httpApi.ocr.recognize(new File([], 'x.jpg')), '手动填写');
   });
