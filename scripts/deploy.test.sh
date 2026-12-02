@@ -81,6 +81,8 @@ elif cmd == 'docker':
     elif args[:2] == ['volume', 'inspect']: print('wfd-preview')
     elif args[:2] == ['network', 'inspect']: pass
     elif args[0] == 'build':
+        build_args = [args[i+1] for i,x in enumerate(args[:-1]) if x == '--build-arg']
+        if build_args.count('DEBIAN_MIRROR=mirrors.tuna.tsinghua.edu.cn') != 1: fail()
         if mode == 'build-fail': fail()
         if mode == 'block-build':
             (r/'building').touch()
@@ -228,6 +230,9 @@ python3 - <<'PY'
 import os, pathlib
 r = pathlib.Path(os.environ['TEST_ROOT']); lines = (r/'calls').read_text().splitlines()
 def pos(text): return next(i for i,x in enumerate(lines) if text in x)
+build_calls = [x for x in lines if x.startswith('docker build ')]
+assert len(build_calls) == 1
+assert ' --build-arg DEBIAN_MIRROR=mirrors.tuna.tsinghua.edu.cn ' in build_calls[0]
 assert pos('docker build ') < pos('docker exec ') < pos(' stop app') < pos(' rm -f app') < pos(' up -d ') < pos('curl ')
 assert sum('git ' in x and 'fetch --no-tags git@github.com:Ambiel127/whats-for-dinner.git ' in x for x in lines) == 3
 assert any(x.endswith('fetch --no-tags git@github.com:Ambiel127/whats-for-dinner.git '+'a'*40) for x in lines)

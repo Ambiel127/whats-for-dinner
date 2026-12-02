@@ -128,7 +128,7 @@ if image_id "$image" >/dev/null 2>&1; then
   [[ $(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image") == "$sha" ]] || die 'Existing image revision mismatch'
   log 'Reusing verified SHA image'
 else
-  docker build --label "org.opencontainers.image.revision=$sha" --build-arg VITE_API_MODE=live -t "$image" "$work/build"
+  docker build --label "org.opencontainers.image.revision=$sha" --build-arg VITE_API_MODE=live --build-arg DEBIAN_MIRROR=mirrors.tuna.tsinghua.edu.cn -t "$image" "$work/build"
 fi
 [[ $(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image") == "$sha" ]] || die 'Built image revision mismatch'
 new_id=$(image_id "$image")
