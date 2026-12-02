@@ -6,7 +6,7 @@ services:
       args:
         # 生产镜像必须是 live：mock 会把原型内存数据带上线。
         VITE_API_MODE: live
-    image: whats-for-dinner:latest
+    image: whats-for-dinner:${APP_IMAGE_TAG:-latest}
     restart: unless-stopped
     environment:
       NODE_ENV: production

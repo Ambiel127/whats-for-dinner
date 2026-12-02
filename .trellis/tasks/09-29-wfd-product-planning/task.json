@@ -22,7 +22,8 @@
     "10-14-m1-mock-flow",
     "10-14-m2-inventory",
     "10-14-m3-recipes-recommend",
-    "10-14-m4-consumption"
+    "10-14-m4-consumption",
+    "12-01-github-auto-deploy"
   ],
   "parent": null,
   "relatedFiles": [],

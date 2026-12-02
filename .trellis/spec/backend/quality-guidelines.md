@@ -86,7 +86,7 @@ These are the invariants the product depends on. Each one gets a test:
 | Manual correction leaves history intact | Correcting a quantity writes no event and does not alter prior events |
 | Zero quantity hides but does not delete | The item is absent from the list and still present with its history |
 | Recently-cooked is derived | `applied` within 14 days counts; `undone` does not; the boundary at exactly 14 days is tested |
-| No silent double deduction | Mutations are never auto-retried (`retry: false` globally), and a second `confirm` is two independent events — an accepted product decision, not a deduplicated request (`M4 design.md` → 幂等/并发) |
+| No silent double deduction | Confirm requires a UUID `idempotencyKey`: same key and same payload returns the original event, including after undo; changed payload with that key is 409. Concurrent/reopened-connection retries write once. Distinct keys represent distinct intents. Mutations remain `retry: false` |
 | Expired stock stays available | An item past its expiry date still appears and can still be recommended |
 | Units are never converted | A recipe asking for `克` against stock in `个` produces a reference amount and no prefilled quantity |
 | Session expiry slides on the wire, not only in the database | An authenticated request re-issues `wfd_session` with a fresh `Max-Age`; logout emits only the cleared cookie |
@@ -205,3 +205,63 @@ scoped to `scripts/**/*.mjs`; the rules stay on for `src/**`.
 - [ ] Any new dependency is justified against the standard library
 - [ ] A build-time generated artifact is committed, deterministic, and guarded
       by a non-empty assertion (`generated-assets.md`)
+
+
+## Scenario: SHA-pinned single-instance deployment
+
+### 1. Scope / Trigger
+Changes to Actions, Compose, SSH deployment or image retention must preserve the
+existing production identity. The implementation lives in `scripts/deploy.sh`;
+operator procedures live in `DEPLOYMENT.md`, not in application services.
+
+### 2. Signatures
+- `scripts/deploy.sh <full-40-character-lowercase-git-sha>`.
+- Restricted SSH entry accepts exactly that SHA, never arbitrary shell commands.
+- Compose app image: `whats-for-dinner:${APP_IMAGE_TAG:-latest}`; automated
+  releases explicitly use `git-<full-sha>` and an OCI revision label.
+
+### 3. Contracts
+- Actions gates checks before SSH; fetch/check the requested SHA under `flock`.
+  Recheck main before stopping app; an obsolete queued SHA is skipped.
+- Build and verify an SQLite-consistent backup before `stop app`, `rm -f app`,
+  then `up --no-deps --no-build --pull never ... app`. Never recreate Caddy as
+  part of normal app deployment or infer the Compose project from a release dir.
+- Keep production env separate from source. Fix project `wfd-preview`; preserve
+  its existing network, data/backup/certificate volumes and Caddy source snapshot.
+  Switching `current` does not rebind a running Caddy file mount.
+- Register a version only after health/HTTPS checks. Keep the latest three
+  distinct successful app versions, including current and the initial baseline.
+  Only targeted managed image tags may be retired; never auto-delete source
+  snapshots, volumes, unrelated images or the last known-good version on failure.
+- Actions-to-VPS and VPS-to-GitHub use separate dedicated keys with strict host
+  verification. Deployment logs must not expose env, private keys or cookies.
+
+### 4. Validation & Error Matrix
+| Condition | Required result |
+|---|---|
+| Invalid SHA / extra argument / invalid main object | Reject before build |
+| Obsolete requested SHA | Skip without replacing app or registering success |
+| Build or backup failure | Nonzero; old app and successful-version state intact |
+| Startup or health failure | Nonzero; no success registration or history cleanup |
+| Healthy same-SHA retry | No duplicate version; no-op requires live health proof |
+| Retention cleanup failure | Warn separately; do not misreport a healthy app as down |
+
+### 5. Good/Base/Bad Cases
+- Base: build A, backup, stop/remove old app, start A, verify, register A.
+- Good: fourth distinct success retires only the oldest managed image tag.
+- Bad: `compose down -v`, global prune or deleting Caddy's old source snapshot
+  to meet the app-image count destroys resources outside the release boundary.
+
+### 6. Tests Required
+Run `bash -n scripts/deploy.sh scripts/deploy.test.sh` and the isolated deployment
+suite with fake commands/temp directories. Assert ordering, failures, stale and
+concurrent requests, repeat SHA, four-to-three retention and malicious state.
+A real Actions run plus independent trusted HTTPS/401 checks and before/after
+container/volume/data-count evidence are required before claiming rollout works.
+Mock tests do not establish production SSH, certificates or database restoration.
+
+### 7. Wrong vs Correct
+- Wrong: `git pull main`, build `latest`, implicitly recreate all services.
+- Correct: build the verified event SHA; replace app only after backup succeeds.
+- Wrong: promise rollback by starting an older image against any newer schema.
+- Correct: check schema compatibility first; image rollback is not DB rollback.

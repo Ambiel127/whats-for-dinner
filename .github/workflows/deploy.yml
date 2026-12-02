@@ -1,0 +1,76 @@
+name: Check and deploy main
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Never cancel a run while it is replacing the single production app.
+concurrency:
+  group: wfd-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    steps:
+      # Official actions/checkout v4.2.2 and actions/setup-node v4.4.0.
+      # Pins verified using official GitHub git/ref and commit APIs, 2026-12-01.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test -- --maxWorkers=1
+      - run: npm run build
+        env:
+          VITE_API_MODE: live
+      - name: Isolated deployment protocol tests
+        run: |
+          bash -n scripts/deploy.sh scripts/deploy.test.sh
+          bash scripts/deploy.test.sh
+          docker compose --env-file .env.example config --quiet
+      - name: Deploy precise SHA via restricted SSH
+        shell: bash
+        env:
+          DEPLOY_SHA: ${{ github.sha }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ $DEPLOY_SHA =~ ^[0-9a-f]{40}$ ]]
+          [[ $DEPLOY_HOST =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ $DEPLOY_USER =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ $DEPLOY_PORT =~ ^[0-9]{1,5}$ ]] && (( 10#$DEPLOY_PORT > 0 && 10#$DEPLOY_PORT <= 65535 ))
+          [[ -n $DEPLOY_SSH_KEY && -n $DEPLOY_KNOWN_HOSTS ]]
+          umask 077
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$keydir/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$keydir/known_hosts"
+          ssh -T -i "$keydir/key" -p "$DEPLOY_PORT" \
+            -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UpdateHostKeys=no -o UserKnownHostsFile="$keydir/known_hosts" \
+            -o ConnectTimeout=15 -o ConnectionAttempts=1 \
+            -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+            "$DEPLOY_USER@$DEPLOY_HOST" "$DEPLOY_SHA"
+      - name: Independent public HTTPS checks
+        run: |
+          set -euo pipefail
+          for endpoint in / /api/health /api/inventory; do
+            expected=200
+            [[ $endpoint != /api/inventory ]] || expected=401
+            code=$(curl --proto '=https' --tlsv1.2 --silent --show-error --output /dev/null --write-out '%{http_code}' --connect-timeout 10 --max-time 30 "https://106.12.130.25$endpoint")
+            [[ $code == "$expected" ]]
+          done

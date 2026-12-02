@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# 使用 Docker 内置 frontend；不额外从 Docker Hub 拉取 syntax 镜像。
 
 # ---- build ----------------------------------------------------------------
 # 两阶段构建：第一阶段带 devDependencies 与编译工具，产出 dist 与裁剪后的
@@ -7,8 +7,12 @@ FROM node:22-bookworm-slim AS build
 
 WORKDIR /app
 
+# 默认官方源；受限网络可指定可信镜像，APT 仍验证 Debian archive 签名与包 hash。
+ARG DEBIAN_MIRROR=deb.debian.org
+
 # better-sqlite3 是原生模块，没有预编译产物时需要从源码构建。
-RUN apt-get update \
+RUN sed -i "s|deb.debian.org|${DEBIAN_MIRROR}|g" /etc/apt/sources.list.d/debian.sources \
+ && apt-get update \
  && apt-get install -y --no-install-recommends python3 make g++ ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
@@ -36,8 +40,11 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 
+ARG DEBIAN_MIRROR=deb.debian.org
+
 # tini 负责转发信号，否则 SIGTERM 不会到达 node，容器要等超时才停。
-RUN apt-get update \
+RUN sed -i "s|deb.debian.org|${DEBIAN_MIRROR}|g" /etc/apt/sources.list.d/debian.sources \
+ && apt-get update \
  && apt-get install -y --no-install-recommends tini \
  && rm -rf /var/lib/apt/lists/*
 

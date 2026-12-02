@@ -1,0 +1,8 @@
+{"file":".trellis/tasks/12-01-github-auto-deploy/prd.md","reason":"Requirements, last-three successful versions, stop/remove-before-start, acceptance and credential boundaries"}
+{"file":".trellis/tasks/12-01-github-auto-deploy/design.md","reason":"Deployment protocol, precise SHA, concurrency, retention, existing production compatibility"}
+{"file":".trellis/tasks/12-01-github-auto-deploy/implement.md","reason":"Ordered gates, isolated tests, commit approval, real Actions verification"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Quality gates, safe logging and no unrelated dependency/business changes"}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"Consistent verified backups and non-destructive database/volume handling"}
+{"file":".trellis/tasks/12-01-github-auto-deploy/research/verified-vps-environment.md","reason":"Existing project, four volumes, protected Caddy source, env path, available backup module"}
+{"file":".trellis/tasks/12-01-github-auto-deploy/research/verified-github-access.md","reason":"Existing empty public repo, absent repo secrets/keys, SSH host trust not established"}
+{"file":".trellis/tasks/12-01-github-auto-deploy/research/minimal-compatible-deployment-plan.md","reason":"Minimal existing-project takeover, test cases and failed-deployment boundaries"}

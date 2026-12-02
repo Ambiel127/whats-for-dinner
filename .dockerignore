@@ -10,8 +10,9 @@
 **/.env
 **/.env.*
 !**/.env.example
-**/data
-**/backups
+# 仅排除根运行目录；src/server/data/recipes.json 是必须进入镜像的种子。
+/data
+/backups
 **/*.log
 **/Dockerfile
 **/docker-compose.yml
