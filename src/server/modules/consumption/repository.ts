@@ -1,7 +1,4 @@
-import type {
-  ConsumptionEvent,
-  ConsumptionItem,
-} from '../../../shared/schemas.js';
+import type { ConsumptionEvent, ConsumptionItem } from '../../../shared/schemas.js';
 import type { Db } from '../../db/connection.js';
 
 /**
@@ -58,10 +55,43 @@ function eventItemsFor(db: Db, eventId: string): ConsumptionItem[] {
 
 export function getEventById(db: Db, id: string): ConsumptionEvent | null {
   const row = db.prepare('SELECT * FROM consumption_events WHERE id = ?').get(id) as
-    | EventRow
-    | undefined;
+    EventRow | undefined;
   if (!row) return null;
   return toConsumptionEvent(row, eventItemsFor(db, id));
+}
+
+/** 内部幂等元数据与公开事件分开返回，不泄漏到事件 DTO。 */
+export function getEventByIdempotencyKey(
+  db: Db,
+  key: string,
+): { event: ConsumptionEvent; requestHash: string | null } | null {
+  const row = db.prepare('SELECT * FROM consumption_events WHERE idempotency_key = ?').get(key) as
+    (EventRow & { request_hash: string | null }) | undefined;
+  if (!row) return null;
+  return {
+    event: toConsumptionEvent(row, eventItemsFor(db, row.id)),
+    requestHash: row.request_hash,
+  };
+}
+
+/** 确认事务内读取当前库存，包括已归零的商品。 */
+export function getInventoryStock(
+  db: Db,
+  id: string,
+): { quantity: number; unit: string; displayName: string } | null {
+  const row = db
+    .prepare('SELECT quantity, unit, display_name FROM inventory_items WHERE id = ?')
+    .get(id) as { quantity: number; unit: string; display_name: string } | undefined;
+  return row ? { quantity: row.quantity, unit: row.unit, displayName: row.display_name } : null;
+}
+
+/** 确认/撤销在同一事务中移动实际数量，不重放历史或改动其他库存字段。 */
+export function moveInventoryQuantity(db: Db, id: string, amount: number, updatedAt: string): void {
+  db.prepare(
+    `UPDATE inventory_items
+        SET quantity = quantity + @amount, updated_at = @updatedAt
+      WHERE id = @id`,
+  ).run({ id, amount, updatedAt });
 }
 
 /** 是否存在某条撤销事件指向该事件（= 该扣减已被撤销）。 */
@@ -96,18 +126,24 @@ export function insertAppliedEvent(
     recipeTitle: string | null;
     items: ConsumptionItem[];
     occurredAt: string;
+    idempotencyKey: string;
+    requestHash: string;
   },
 ): void {
   db.prepare(
     `INSERT INTO consumption_events
-       (id, recipe_id, recipe_source, recipe_title, status, reverses_event_id, occurred_at)
-     VALUES (@id, @recipeId, @recipeSource, @recipeTitle, 'applied', NULL, @occurredAt)`,
+       (id, recipe_id, recipe_source, recipe_title, status, reverses_event_id, occurred_at,
+        idempotency_key, request_hash)
+     VALUES (@id, @recipeId, @recipeSource, @recipeTitle, 'applied', NULL, @occurredAt,
+             @idempotencyKey, @requestHash)`,
   ).run({
     id: event.id,
     recipeId: event.recipeId,
     recipeSource: event.recipeSource,
     recipeTitle: event.recipeTitle,
     occurredAt: event.occurredAt,
+    idempotencyKey: event.idempotencyKey,
+    requestHash: event.requestHash,
   });
   insertEventItems(db, event.id, event.items);
 }

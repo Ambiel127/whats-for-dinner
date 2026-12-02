@@ -82,9 +82,9 @@ the logic that the PRD actually constrains.
 
 | Area | What the test asserts |
 |---|---|
-| Recommendation rendering | full matches appear before partial ones; each missing ingredient is labelled |
-| Deduction confirmation | the default quantity prefills when units match; when units differ the recipe amount is shown as reference only and is **not** auto-filled |
-| Undo | an undone deduction restores quantity and the record remains visible |
+| Recommendation rendering | manual results use separate full/partial sections with headings and counts, full first; hide empty sections and only show a divider when both exist; preserve server order within each section and label missing ingredients; full means all selected ingredients are included, not that stock is complete; expiring-mode layout is unchanged |
+| Deduction confirmation | the default quantity prefills when units match; when units differ the recipe amount is shown as reference only and is **not** auto-filled; failed submission retries reuse a UUID intent key, while a newly entered confirmation gets a new key |
+| Undo | an undone deduction restores only the actual applied quantity and the record remains visible; mock and live agree on over-request clamping and replaying a confirmation after undo |
 | Recently-cooked badge | renders for a non-expired marker, disappears after 14 days, does not disable or reorder the card |
 | Expiry display | an expired item is still listed and still selectable |
 | OCR review | confirming submits exactly the edited values; cancelling discards without calling the create endpoint |

@@ -16,10 +16,10 @@ type Mode = 'expiring' | 'manual';
  * 推荐页：两个入口（`design.md` §6.2）。
  *
  * - 按临期推荐：按库存里最先到期的食材排序。
- * - 选主食材：用户手动多选，库存内外的食材都可选；先给完整匹配，不足时才
- *   给部分匹配备选。
+ * - 选主食材：用户手动多选，库存内外的食材都可选；完整匹配在上，部分匹配
+ *   作为备选分区展示。
  *
- * 排序与 full/partial 判定全部由服务端完成，这里不算日期、不重排
+ * 排序与 full/partial 判定全部由服务端完成，这里只稳定分组，不算日期、不重排组内
  * （`hook-guidelines.md`：`expiringInDays` 是服务端算好的）。
  */
 export function RecommendScreen() {
@@ -41,6 +41,25 @@ export function RecommendScreen() {
   }
 
   const manualWithoutSelection = mode === 'manual' && selected.length === 0;
+  const manualGroups =
+    mode === 'manual' && recommendations.isSuccess
+      ? [
+          {
+            kind: 'full',
+            title: '完整匹配',
+            description: '包含全部所选主食材，不代表库存齐全；请查看卡片中的库存和缺失信息。',
+            results: recommendations.data.results.filter((result) => result.matchKind === 'full'),
+          },
+          {
+            kind: 'partial',
+            title: '部分匹配 · 备选菜谱',
+            description: '仅包含部分所选主食材；缺失信息见各张卡片。',
+            results: recommendations.data.results.filter(
+              (result) => result.matchKind === 'partial',
+            ),
+          },
+        ].filter((group) => group.results.length > 0)
+      : [];
 
   return (
     <AppShell title="推荐" subtitle="按库存和到期日挑今晚的菜">
@@ -117,7 +136,7 @@ export function RecommendScreen() {
       {manualWithoutSelection ? (
         <EmptyState
           title="先选几样主食材"
-          description="选好后先给出包含全部所选食材的菜谱；不够时再给部分匹配的备选。"
+          description="选好后，包含全部所选主食材的菜谱在上方，部分匹配的备选在下方分区展示。"
         />
       ) : null}
 
@@ -155,26 +174,61 @@ export function RecommendScreen() {
       {!manualWithoutSelection &&
       recommendations.isSuccess &&
       recommendations.data.results.length > 0 ? (
-        <>
-          {recommendations.data.partial ? (
-            <p className="mb-3 rounded-card bg-warn-soft p-3 text-[13px] leading-relaxed text-warn">
-              完整匹配的菜谱不够，下面还有标着「缺 N 项」的部分匹配备选。
-            </p>
-          ) : null}
+        mode === 'manual' ? (
+          manualGroups.map((group, index) => (
+            <section
+              key={group.kind}
+              aria-labelledby={`recommendations-${group.kind}-heading`}
+              className={index > 0 ? 'mt-6 border-t border-border pt-6' : undefined}
+            >
+              <h2
+                id={`recommendations-${group.kind}-heading`}
+                className="flex items-baseline justify-between gap-2 text-base font-semibold text-ink"
+              >
+                {group.title}{' '}
+                <span className="text-sm font-normal text-ink-muted">
+                  {group.results.length} 道
+                </span>
+              </h2>
+              <p className="mb-3 mt-1 text-sm leading-relaxed text-ink-muted">
+                {group.description}
+              </p>
+              <ul className="flex flex-col gap-3">
+                {group.results.map((recommendation) => (
+                  <li key={recommendation.recipe.id}>
+                    <RecipeCard
+                      recommendation={recommendation}
+                      onOpen={() => {
+                        void navigate(recipeDetailPath(recommendation.recipe.id));
+                      }}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))
+        ) : (
+          <>
+            {recommendations.data.partial ? (
+              <p className="mb-3 rounded-card bg-warn-soft p-3 text-[13px] leading-relaxed text-warn">
+                完整匹配的菜谱不够，下面还有标着「缺 N 项」的部分匹配备选。
+              </p>
+            ) : null}
 
-          <ul className="flex flex-col gap-3">
-            {recommendations.data.results.map((recommendation) => (
-              <li key={recommendation.recipe.id}>
-                <RecipeCard
-                  recommendation={recommendation}
-                  onOpen={() => {
-                    void navigate(recipeDetailPath(recommendation.recipe.id));
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
-        </>
+            <ul className="flex flex-col gap-3">
+              {recommendations.data.results.map((recommendation) => (
+                <li key={recommendation.recipe.id}>
+                  <RecipeCard
+                    recommendation={recommendation}
+                    onOpen={() => {
+                      void navigate(recipeDetailPath(recommendation.recipe.id));
+                    }}
+                  />
+                </li>
+              ))}
+            </ul>
+          </>
+        )
       ) : null}
 
       <p className="mt-4 rounded-card bg-surface-muted p-3 text-[12px] leading-relaxed text-ink-muted">

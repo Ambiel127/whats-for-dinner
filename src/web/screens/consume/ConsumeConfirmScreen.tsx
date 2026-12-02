@@ -52,6 +52,7 @@ export function ConsumeConfirmScreen({ recipeId }: { recipeId: string }) {
    * 草稿是 ephemeral UI state（state-management.md）：服务器数据只用于
    * 初始化一次，之后库存刷新不重排用户已核对的内容。
    */
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [rows, setRows] = useState<DraftRow[] | null>(null);
   const [quantities, setQuantities] = useState<Record<string, number | null>>({});
   const [extraPick, setExtraPick] = useState('');
@@ -159,6 +160,7 @@ export function ConsumeConfirmScreen({ recipeId }: { recipeId: string }) {
       return;
     }
     const input: ConsumptionInput = {
+      idempotencyKey,
       recipeId: recipe.id,
       recipeSource: recipe.source.provider,
       recipeTitle: recipe.source.title,
@@ -168,7 +170,11 @@ export function ConsumeConfirmScreen({ recipeId }: { recipeId: string }) {
       await confirm.mutateAsync(input);
       void navigate(recipeDetailPath(recipe.id), { replace: true });
     } catch (error) {
-      setSubmitError(`${errorMessage(error)} 点「确认扣减」可重试。`);
+      setSubmitError(
+        error instanceof ApiRequestError && error.status === 409
+          ? errorMessage(error)
+          : `${errorMessage(error)} 点「确认扣减」可重试。`,
+      );
     }
   }
 

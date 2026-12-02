@@ -97,9 +97,19 @@ export function useConfirmConsumption() {
 }
 ```
 
-Mutation hooks **never auto-retry** — a retried deduction can apply twice. They
-also never hide their error: the caller renders the error and offers an explicit
-retry the user taps.
+Mutation hooks **never auto-retry**. They never hide their error: the caller
+renders it and offers an explicit retry the user taps.
+
+Confirmation requires a UUID `ConsumptionInput.idempotencyKey`. The confirmation
+screen owns one key for its mounted intent, not the mutation hook: rerenders and
+manual retries keep it, and entering a new confirmation creates a new key. Never
+generate the key inside `mutationFn` or the submit handler. HTTP forwards it
+unchanged; mock and server replay the same key/payload without deducting again,
+including after undo. Reusing a key for changed input is a 409, not a new intent.
+Button disabling and `retry: false` supplement but do not replace durable backend
+idempotency. Full validation, persistence and examples are in
+`../backend/database-guidelines.md` → “Actual deductions and durable confirmation
+idempotency”.
 
 ---
 

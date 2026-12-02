@@ -294,7 +294,7 @@ describe('做菜记录与撤销（mock 种子数据）', () => {
     // 原记录不消失，新增一条撤销记录：撤销徽标变 3 处。
     // 撤销记录从种子 1 条变 2 条（evt-3 + 新增）。
     expect((await screen.findAllByText(/已将上方数量加回库存/)).length === 2).toBe(true);
-    expect(screen.getAllByText('已撤销')).toHaveLength(2);
+    expect(screen.getAllByText('已撤销')).toHaveLength(3);
 
     // 数量回滚：番茄 5 − 2（种子事件）之后满额加回。
     const rolled = await mockInventoryList();

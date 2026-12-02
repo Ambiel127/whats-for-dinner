@@ -22,7 +22,11 @@ import type {
 import { normalizeIngredientName } from '../../shared/ingredient-names';
 import { isKitchenTool, stripAnnotations } from '../../shared/kitchen-tools';
 import { isPantryStaple } from '../../shared/pantry-staples';
-import { KNOWN_RECIPE_LICENSES, RecipeImportInputSchema } from '../../shared/schemas';
+import {
+  ConsumptionInputSchema,
+  KNOWN_RECIPE_LICENSES,
+  RecipeImportInputSchema,
+} from '../../shared/schemas';
 import { ApiRequestError, type ApiClient } from './client';
 import {
   seedConsumptionEvents,
@@ -113,6 +117,7 @@ function ingredientLabel(rawText: string): string {
 
 export function createMockApi() {
   const state = createState();
+  const confirmationKeys = new Map<string, { payload: string; eventId: string }>();
 
   const authenticated = (): SessionResponse => {
     if (!state.session) return { status: 'anonymous', username: null, expiresAt: null };
@@ -159,28 +164,22 @@ export function createMockApi() {
     };
   };
 
-  /** 生效中的扣减（未被撤销）在 14 天内 → 「最近做过」。撤销时不覆盖原记录。 */
-  const undoneEventIds = new Set(
-    state.events
-      .filter((event) => event.reversesEventId !== null)
-      .map((event) => event.reversesEventId),
-  );
-  const recentlyCookedIds = new Set(
-    state.events
+  /** 从当前有效事件派生，确认/撤销后立即更新；不覆盖其他仍生效的做菜记录。 */
+  const recentlyCookedFor = (recipeId: string): Recommendation['recentlyCooked'] => {
+    const latest = state.events
       .filter(
         (event) =>
+          event.recipeId === recipeId &&
           event.status === 'applied' &&
           event.reversesEventId === null &&
-          !undoneEventIds.has(event.id) &&
+          !state.events.some((other) => other.reversesEventId === event.id) &&
           Date.now() - Date.parse(event.occurredAt) < RECENTLY_COOKED_MS,
       )
-      .map((event) => event.recipeId),
-  );
-  const recentlyCookedFor = (recipeId: string): Recommendation['recentlyCooked'] => {
-    if (!recentlyCookedIds.has(recipeId)) return null;
-    const occurredAt = state.events.find((event) => event.recipeId === recipeId)?.occurredAt;
-    const base = occurredAt ? Date.parse(occurredAt) : Date.now();
-    return { expiresAt: new Date(base + RECENTLY_COOKED_MS).toISOString() };
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))[0];
+    if (!latest) return null;
+    return {
+      expiresAt: new Date(Date.parse(latest.occurredAt) + RECENTLY_COOKED_MS).toISOString(),
+    };
   };
 
   /**
@@ -532,35 +531,65 @@ export function createMockApi() {
     consumption: {
       confirm: async (input: ConsumptionInput): Promise<ConsumptionEvent> => {
         requireSession();
+        const parsed = ConsumptionInputSchema.safeParse(input);
+        if (!parsed.success) {
+          throw new ApiRequestError('validation_failed', '请检查扣减数量和确认信息后重试', 400);
+        }
+        const data = parsed.data;
+        const payload = JSON.stringify({
+          recipeId: data.recipeId,
+          recipeSource: data.recipeSource,
+          recipeTitle: data.recipeTitle,
+          items: [...data.items].sort((a, b) =>
+            a.inventoryItemId.localeCompare(b.inventoryItemId),
+          ),
+        });
+        const previous = confirmationKeys.get(data.idempotencyKey);
+        if (previous) {
+          if (previous.payload !== payload) {
+            throw new ApiRequestError('conflict', '这次确认的信息已变化，请重新进入扣减确认页', 409);
+          }
+          const event = state.events.find((entry) => entry.id === previous.eventId);
+          if (event) return event;
+        }
+
         const now = new Date().toISOString();
         const items: ConsumptionItem[] = [];
-        for (const entry of input.items) {
-          const target = state.items.find((i) => i.id === entry.inventoryItemId);
-          if (!target || target.quantity <= 0) {
-            throw new ApiRequestError('validation_failed', '库存里没有这件商品了，请刷新后重试', 422);
+        const updates = new Map<string, InventoryItem>();
+        const seen = new Set<string>();
+        for (const entry of data.items) {
+          if (seen.has(entry.inventoryItemId)) {
+            throw new ApiRequestError('validation_failed', '同一商品不能重复扣减，请检查后重试', 400);
           }
-          // 扣减单位必须与库存单位一致；不做单位换算（prd.md）。
+          seen.add(entry.inventoryItemId);
+          const target = state.items.find((item) => item.id === entry.inventoryItemId);
+          if (!target) {
+            throw new ApiRequestError('not_found', '库存里没有这件商品了，请刷新后重试', 404);
+          }
+          // 全部校验/暂存后才提交，不能让后续行的失败留下部分扣减。
           if (target.unit !== entry.unit) {
-            throw new ApiRequestError('validation_failed', `${target.displayName} 的单位已变化，请刷新后重试`, 422);
+            throw new ApiRequestError('validation_failed', `${target.displayName} 的单位已变化，请刷新后重试`, 400);
           }
-          target.quantity = Math.max(0, target.quantity - entry.quantity);
-          target.updatedAt = now;
-          items.push({
-            inventoryItemId: target.id,
-            quantity: entry.quantity,
-            unit: entry.unit,
-          });
+          const quantity = Math.min(entry.quantity, target.quantity);
+          if (quantity === 0) continue;
+          updates.set(target.id, { ...target, quantity: target.quantity - quantity, updatedAt: now });
+          items.push({ inventoryItemId: target.id, quantity, unit: target.unit });
+        }
+        if (items.length === 0) {
+          throw new ApiRequestError('conflict', '这些商品已经用完了，请刷新库存后重试', 409);
         }
         const event: ConsumptionEvent = {
           id: `evt-${Math.random().toString(36).slice(2, 10)}`,
-          recipeId: input.recipeId,
-          recipeTitle: input.recipeTitle,
+          recipeId: data.recipeId,
+          recipeTitle: data.recipeTitle,
           status: 'applied',
           items,
           reversesEventId: null,
           occurredAt: now,
         };
-        state.events.push(event);
+        state.items = state.items.map((item) => updates.get(item.id) ?? item);
+        state.events = [...state.events, event];
+        confirmationKeys.set(data.idempotencyKey, { payload, eventId: event.id });
         return event;
       },
 
@@ -571,27 +600,33 @@ export function createMockApi() {
           throw new ApiRequestError('not_found', '找不到这条扣减记录', 404);
         }
         const alreadyUndone = state.events.some((e) => e.reversesEventId === eventId);
-        if (alreadyUndone) {
+        if (event.status === 'undone' || alreadyUndone) {
           throw new ApiRequestError('conflict', '这条记录已经撤销过了', 409);
         }
-        // 撤销 = 加回原数量并新增撤销记录；不覆盖、不改写原事件。
-        for (const entry of event.items) {
-          const target = state.items.find((i) => i.id === entry.inventoryItemId);
-          if (target) {
-            target.quantity += entry.quantity;
-            target.updatedAt = new Date().toISOString();
-          }
-        }
+        // 加回实际数量；只翻转原事件状态，保留原明细并另写撤销事件。
+        const now = new Date().toISOString();
+        const restored = state.items.map((target) => {
+          const entry = event.items.find((item) => item.inventoryItemId === target.id);
+          return entry
+            ? { ...target, quantity: target.quantity + entry.quantity, updatedAt: now }
+            : target;
+        });
         const undoEvent: ConsumptionEvent = {
           id: `evt-${Math.random().toString(36).slice(2, 10)}`,
           recipeId: event.recipeId,
           recipeTitle: event.recipeTitle,
           status: 'undone',
-          items: event.items,
+          items: event.items.map((entry) => ({ ...entry })),
           reversesEventId: event.id,
-          occurredAt: new Date().toISOString(),
+          occurredAt: now,
         };
-        state.events.push(undoEvent);
+        state.items = restored;
+        state.events = [
+          ...state.events.map((entry) =>
+            entry.id === event.id ? { ...entry, status: 'undone' as const } : entry,
+          ),
+          undoEvent,
+        ];
         return undoEvent;
       },
 

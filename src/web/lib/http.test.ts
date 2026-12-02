@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from './client';
 import { httpApi } from './http';
+
+afterEach(() => vi.unstubAllGlobals());
 
 /**
  * M2 到 M3/M4 之间，live 模式下的应用部分域尚未实现。M2 `prd.md` 要求未实现的
@@ -113,15 +115,20 @@ describe('live 模式下的做菜记录（M4 已接入）', () => {
       reversesEventId: null,
     });
 
-    const event = await httpApi.consumption.confirm({
+    const input = {
+      idempotencyKey: '49fd3911-6a5d-4d0c-8bb9-cb876b924121',
       recipeId: 'r1',
       recipeSource: 'manual',
       recipeTitle: '番茄炒蛋',
       items: [{ inventoryItemId: 'i1', quantity: 2, unit: '个' }],
-    });
+    };
+    const event = await httpApi.consumption.confirm(input);
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/consumption');
-    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: 'POST' });
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
     expect(event.id).toBe('ev1');
     expect(event.status).toBe('applied');
   });

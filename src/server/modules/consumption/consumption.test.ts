@@ -1,5 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import {
+  ApiErrorSchema,
+  ConsumptionEventSchema,
+  type ConsumptionInput,
+  type ConsumptionItem,
+} from '../../../shared/schemas.js';
+import type { Db } from '../../db/connection.js';
 import {
   createTestContext,
   loginCookie,
@@ -63,6 +71,7 @@ describe('consumption', () => {
         url: '/api/consumption',
         headers: { cookie },
         payload: {
+          idempotencyKey: randomUUID(),
           recipeId: 'r1',
           recipeSource: 'howtocook',
           recipeTitle: '西红柿炒蛋',
@@ -103,6 +112,7 @@ describe('consumption', () => {
         url: '/api/consumption',
         headers: { cookie },
         payload: {
+          idempotencyKey: randomUUID(),
           recipeId: 'r1',
           recipeSource: 'howtocook',
           recipeTitle: '西红柿炒蛋',
@@ -138,6 +148,7 @@ describe('consumption', () => {
         url: '/api/consumption',
         headers: { cookie },
         payload: {
+          idempotencyKey: randomUUID(),
           recipeId: 'r1',
           recipeSource: 'howtocook',
           recipeTitle: '西红柿炒蛋',
@@ -170,6 +181,7 @@ describe('consumption', () => {
         url: '/api/consumption',
         headers: { cookie },
         payload: {
+          idempotencyKey: randomUUID(),
           recipeId: 'r1',
           recipeSource: 'howtocook',
           recipeTitle: '西红柿炒蛋',
@@ -193,6 +205,7 @@ describe('consumption', () => {
         url: '/api/consumption',
         headers: { cookie },
         payload: {
+          idempotencyKey: randomUUID(),
           recipeId: 'r1',
           recipeSource: 'howtocook',
           recipeTitle: '西红柿炒蛋',
@@ -214,6 +227,7 @@ describe('consumption', () => {
         url: '/api/consumption',
         headers: { cookie },
         payload: {
+          idempotencyKey: randomUUID(),
           recipeId: 'r1',
           recipeSource: 'howtocook',
           recipeTitle: '西红柿炒蛋',
@@ -221,6 +235,245 @@ describe('consumption', () => {
         },
       });
       expect(res.statusCode).toBe(404);
+    });
+  });
+
+  describe('实际扣减与持久化幂等', () => {
+    it('请求超过库存只记录实际量，撤销不会凭空增加库存', async () => {
+      const { app, db, cookie } = await makeServer();
+      const tomato = await seedInventory(app, cookie, '番茄', 2, '个');
+      const payload = confirmation([{ inventoryItemId: tomato.id, quantity: 5, unit: '个' }]);
+      const res = await postConfirmation(app, cookie, payload);
+      expect(res.statusCode).toBe(201);
+      const event = ConsumptionEventSchema.parse(res.json());
+      expect(event.items).toEqual([{ inventoryItemId: tomato.id, quantity: 2, unit: '个' }]);
+      expect(res.json()).not.toHaveProperty('idempotencyKey');
+      expect(res.json()).not.toHaveProperty('requestHash');
+      expect(stockQuantity(db, tomato.id)).toBe(0);
+      expect(
+        db.prepare('SELECT quantity FROM consumption_event_items WHERE event_id = ?').get(event.id),
+      ).toEqual({ quantity: 2 });
+      const undo = await app.inject({
+        method: 'POST',
+        url: `/api/consumption/${event.id}/undo`,
+        headers: { cookie },
+      });
+      expect(undo.statusCode).toBe(201);
+      expect(ConsumptionEventSchema.parse(undo.json()).items).toEqual(event.items);
+      expect(stockQuantity(db, tomato.id)).toBe(2);
+    });
+
+    it('混合零库存只保存正的实际明细，不更新零库存行', async () => {
+      const { app, db, cookie } = await makeServer();
+      const tomato = await seedInventory(app, cookie, '番茄', 2, '个');
+      const egg = await seedInventory(app, cookie, '鸡蛋', 1, '个');
+      await app.inject({
+        method: 'PATCH',
+        url: `/api/inventory/${egg.id}`,
+        headers: { cookie },
+        payload: { quantity: 0 },
+      });
+      const before = db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(egg.id);
+      const res = await postConfirmation(
+        app,
+        cookie,
+        confirmation([
+          { inventoryItemId: egg.id, quantity: 3, unit: '个' },
+          { inventoryItemId: tomato.id, quantity: 5, unit: '个' },
+        ]),
+      );
+      expect(res.statusCode).toBe(201);
+      const event = ConsumptionEventSchema.parse(res.json());
+      expect(event.items).toEqual([{ inventoryItemId: tomato.id, quantity: 2, unit: '个' }]);
+      expect(db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(egg.id)).toEqual(before);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM consumption_event_items').get()).toEqual({ n: 1 });
+    });
+
+    it('全部归零返回 conflict，不写事件/占键；补库存后原键可重试', async () => {
+      const { app, db, cookie } = await makeServer();
+      const tomato = await seedInventory(app, cookie, '番茄', 1, '个');
+      await app.inject({
+        method: 'PATCH',
+        url: `/api/inventory/${tomato.id}`,
+        headers: { cookie },
+        payload: { quantity: 0 },
+      });
+      const before = db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(tomato.id);
+      const payload = confirmation([{ inventoryItemId: tomato.id, quantity: 1, unit: '个' }]);
+      const failed = await postConfirmation(app, cookie, payload);
+      expect(failed.statusCode).toBe(409);
+      expect(ApiErrorSchema.parse(failed.json()).error.code).toBe('conflict');
+      expect(db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(tomato.id)).toEqual(before);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM consumption_events').get()).toEqual({ n: 0 });
+      expect(db.prepare('SELECT COUNT(*) AS n FROM consumption_event_items').get()).toEqual({ n: 0 });
+      await app.inject({
+        method: 'PATCH',
+        url: `/api/inventory/${tomato.id}`,
+        headers: { cookie },
+        payload: { quantity: 2 },
+      });
+      const retry = await postConfirmation(app, cookie, payload);
+      expect(retry.statusCode).toBe(201);
+      expect(stockQuantity(db, tomato.id)).toBe(1);
+    });
+
+    it('重复商品返回 validation_failed，而不是数据库主键错误', async () => {
+      const { app, db, cookie } = await makeServer();
+      const tomato = await seedInventory(app, cookie, '番茄', 4, '个');
+      const line = { inventoryItemId: tomato.id, quantity: 1, unit: '个' };
+      const res = await postConfirmation(app, cookie, confirmation([line, line]));
+      expect(res.statusCode).toBe(400);
+      expect(ApiErrorSchema.parse(res.json()).error.code).toBe('validation_failed');
+      expect(stockQuantity(db, tomato.id)).toBe(4);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM consumption_events').get()).toEqual({ n: 0 });
+    });
+
+    it('校验失败没有保留 key；修正请求后同键可成功', async () => {
+      const { app, db, cookie } = await makeServer();
+      const tomato = await seedInventory(app, cookie, '番茄', 4, '个');
+      const payload = confirmation([
+        { inventoryItemId: tomato.id, quantity: 2, unit: '个' },
+        { inventoryItemId: 'missing-item', quantity: 1, unit: '个' },
+      ]);
+      const failed = await postConfirmation(app, cookie, payload);
+      expect(failed.statusCode).toBe(404);
+      expect(ApiErrorSchema.parse(failed.json()).error.code).toBe('not_found');
+      expect(stockQuantity(db, tomato.id)).toBe(4);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM consumption_events').get()).toEqual({ n: 0 });
+      const retry = await postConfirmation(app, cookie, {
+        ...payload,
+        items: payload.items.slice(0, 1),
+      });
+      expect(retry.statusCode).toBe(201);
+      expect(stockQuantity(db, tomato.id)).toBe(2);
+    });
+
+    it('同键并发与串行重放只扣一次；新键同请求为独立意图', async () => {
+      const { app, db, cookie } = await makeServer();
+      const tomato = await seedInventory(app, cookie, '番茄', 4, '个');
+      const payload = confirmation([{ inventoryItemId: tomato.id, quantity: 1, unit: '个' }]);
+      const responses = await Promise.all(
+        Array.from({ length: 5 }, () => postConfirmation(app, cookie, payload)),
+      );
+      for (const res of responses) expect(res.statusCode).toBe(201);
+      expect(new Set(responses.map((res) => ConsumptionEventSchema.parse(res.json()).id)).size).toBe(
+        1,
+      );
+      expect(stockQuantity(db, tomato.id)).toBe(3);
+      const replay = await postConfirmation(app, cookie, payload);
+      expect(replay.statusCode).toBe(201);
+      expect(replay.json()).toEqual(responses[0]?.json());
+      expect(db.prepare('SELECT COUNT(*) AS n FROM consumption_events').get()).toEqual({ n: 1 });
+      const distinct = await postConfirmation(app, cookie, {
+        ...payload,
+        idempotencyKey: randomUUID(),
+      });
+      expect(distinct.statusCode).toBe(201);
+      expect(ConsumptionEventSchema.parse(distinct.json()).id).not.toBe(
+        ConsumptionEventSchema.parse(replay.json()).id,
+      );
+      expect(stockQuantity(db, tomato.id)).toBe(2);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM consumption_events').get()).toEqual({ n: 2 });
+    });
+
+    it.each(['quantity', 'unit', 'recipeId', 'recipeSource', 'recipeTitle'] as const)(
+      '同键修改 %s 返回 conflict，不改变库存/事件',
+      async (field) => {
+        const { app, db, cookie } = await makeServer();
+        const tomato = await seedInventory(app, cookie, '番茄', 4, '个');
+        const payload = confirmation([{ inventoryItemId: tomato.id, quantity: 1, unit: '个' }]);
+        expect((await postConfirmation(app, cookie, payload)).statusCode).toBe(201);
+        const changed =
+          field === 'quantity' || field === 'unit'
+            ? {
+                ...payload,
+                items: [
+                  {
+                    inventoryItemId: tomato.id,
+                    quantity: field === 'quantity' ? 2 : 1,
+                    unit: field === 'unit' ? '斤' : '个',
+                  },
+                ],
+              }
+            : { ...payload, [field]: 'changed' };
+        const res = await postConfirmation(app, cookie, changed);
+        expect(res.statusCode).toBe(409);
+        expect(ApiErrorSchema.parse(res.json()).error.code).toBe('conflict');
+        expect(stockQuantity(db, tomato.id)).toBe(3);
+        expect(db.prepare('SELECT COUNT(*) AS n FROM consumption_events').get()).toEqual({ n: 1 });
+      },
+    );
+
+    it('明细重排仍为同一请求；撤销后重放返回原事件当前 undone 状态', async () => {
+      const { app, db, cookie } = await makeServer();
+      const tomato = await seedInventory(app, cookie, '番茄', 4, '个');
+      const egg = await seedInventory(app, cookie, '鸡蛋', 3, '个');
+      const payload = confirmation([
+        { inventoryItemId: tomato.id, quantity: 1, unit: '个' },
+        { inventoryItemId: egg.id, quantity: 2, unit: '个' },
+      ]);
+      const first = await postConfirmation(app, cookie, payload);
+      expect(first.statusCode).toBe(201);
+      const original = ConsumptionEventSchema.parse(first.json());
+      const reordered = { ...payload, items: [...payload.items].reverse() };
+      const replay = await postConfirmation(app, cookie, reordered);
+      expect(replay.statusCode).toBe(201);
+      expect(replay.json()).toEqual(first.json());
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `/api/consumption/${original.id}/undo`,
+            headers: { cookie },
+          })
+        ).statusCode,
+      ).toBe(201);
+      // 重放必须先查 key，即使库存单位已经手动修改也应返回原事件。
+      await app.inject({
+        method: 'PATCH',
+        url: `/api/inventory/${tomato.id}`,
+        headers: { cookie },
+        payload: { unit: '盒' },
+      });
+      const afterUndo = await postConfirmation(app, cookie, reordered);
+      expect(afterUndo.statusCode).toBe(201);
+      expect(ConsumptionEventSchema.parse(afterUndo.json())).toEqual({
+        ...original,
+        status: 'undone',
+      });
+      expect(stockQuantity(db, tomato.id)).toBe(4);
+      expect(stockQuantity(db, egg.id)).toBe(3);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM consumption_events').get()).toEqual({ n: 2 });
+    });
+
+    it.each([undefined, 'not-a-uuid'])('缺失或无效 key %s 返回 400', async (idempotencyKey) => {
+      const { app, cookie } = await makeServer();
+      const res = await postConfirmation(app, cookie, {
+        ...confirmation([{ inventoryItemId: 'missing-item', quantity: 1, unit: '个' }]),
+        idempotencyKey,
+      });
+      expect(res.statusCode).toBe(400);
+      expect(ApiErrorSchema.parse(res.json()).error.code).toBe('validation_failed');
+    });
+
+    it('数据库关闭重开后，重新登录仍可安全重放', async () => {
+      const { app, db, cookie, now, newId } = await makeServer();
+      const tomato = await seedInventory(app, cookie, '番茄', 2, '个');
+      const payload = confirmation([{ inventoryItemId: tomato.id, quantity: 5, unit: '个' }]);
+      const first = await postConfirmation(app, cookie, payload);
+      expect(first.statusCode).toBe(201);
+      expect(stockQuantity(db, tomato.id)).toBe(0);
+      await app.close();
+      if (!ctx) throw new Error('缺少测试 context');
+      const reopened = await ctx.build({ now, newId });
+      const newCookie = await loginCookie(reopened.app);
+      const replay = await postConfirmation(reopened.app, newCookie, payload);
+      expect(replay.statusCode).toBe(201);
+      expect(replay.json()).toEqual(first.json());
+      expect(stockQuantity(reopened.db, tomato.id)).toBe(0);
+      expect(reopened.db.prepare('SELECT COUNT(*) AS n FROM consumption_events').get()).toEqual({
+        n: 1,
+      });
     });
   });
 
@@ -233,6 +486,7 @@ describe('consumption', () => {
         url: '/api/consumption',
         headers: { cookie },
         payload: {
+          idempotencyKey: randomUUID(),
           recipeId: 'r1',
           recipeSource: 'howtocook',
           recipeTitle: '西红柿炒蛋',
@@ -292,6 +546,7 @@ describe('consumption', () => {
         url: '/api/consumption',
         headers: { cookie },
         payload: {
+          idempotencyKey: randomUUID(),
           recipeId: 'r1',
           recipeSource: 'howtocook',
           recipeTitle: '西红柿炒蛋',
@@ -327,14 +582,20 @@ describe('consumption', () => {
         url: '/api/consumption',
         headers: { cookie },
         payload: {
+          idempotencyKey: randomUUID(),
+          recipeId: null,
+          recipeSource: null,
+          recipeTitle: null,
           items: [{ inventoryItemId: tomato.id, quantity: 1, unit: '个' }],
         },
       });
+      expect(confirmed.statusCode).toBe(201);
       const undoRes = await app.inject({
         method: 'POST',
         url: `/api/consumption/${confirmed.json<{ id: string }>().id}/undo`,
         headers: { cookie },
       });
+      expect(undoRes.statusCode).toBe(201);
       const undoEventId = undoRes.json<{ id: string }>().id;
 
       const second = await app.inject({
@@ -355,6 +616,7 @@ describe('consumption', () => {
         url: '/api/consumption',
         headers: { cookie },
         payload: {
+          idempotencyKey: randomUUID(),
           recipeId: 'r1',
           recipeSource: 'howtocook',
           recipeTitle: '西红柿炒蛋',
@@ -393,6 +655,7 @@ describe('consumption', () => {
         url: '/api/consumption',
         headers: { cookie },
         payload: {
+          idempotencyKey: randomUUID(),
           recipeId: 'r1',
           recipeSource: 'howtocook',
           recipeTitle: '西红柿炒蛋',
@@ -458,6 +721,7 @@ describe('consumption', () => {
         url: '/api/consumption',
         headers: { cookie },
         payload: {
+          idempotencyKey: randomUUID(),
           recipeId,
           recipeSource: 'manual',
           recipeTitle: '西红柿炒蛋',
@@ -489,6 +753,27 @@ describe('consumption', () => {
     });
   });
 });
+
+function confirmation(items: ConsumptionItem[]): ConsumptionInput {
+  return {
+    idempotencyKey: randomUUID(),
+    recipeId: null,
+    recipeSource: null,
+    recipeTitle: null,
+    items,
+  };
+}
+
+function postConfirmation(app: FastifyInstance, cookie: string, payload: Record<string, unknown>) {
+  return app.inject({ method: 'POST', url: '/api/consumption', headers: { cookie }, payload });
+}
+
+function stockQuantity(db: Db, id: string): number {
+  const row = db.prepare('SELECT quantity FROM inventory_items WHERE id = ?').get(id) as {
+    quantity: number;
+  };
+  return row.quantity;
+}
 
 function idSeq() {
   let n = 0;

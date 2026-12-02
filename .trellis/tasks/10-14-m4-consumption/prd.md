@@ -15,7 +15,7 @@
 - 单位不同时只把菜谱用量作参考，不自动换算。
 - 单个 SQLite 事务写当前库存与扣减事件/明细；撤销另写事件并更新当前库存；保留历史，不重放历史覆盖手动修正。
 - 扣减/撤销后失效 TanStack Query 的 `inventory`、`consumption`、`recommendations` 缓存集合。
-- 部署 v1.0 到真域名。
+- 部署 v1.0 到公网 IP `106.12.130.25`，提供浏览器可信 HTTPS。
 
 ## 明确不做
 
@@ -35,4 +35,5 @@
 - 端到端链路走通：登录 → 录入 → 推荐 → 查看完整菜谱 → 扣减确认 → 撤销 → 登出/会话过期。
 - 桌面浏览器检查全部非拍摄功能；iPhone/Android 真机检查响应式布局与错误恢复。
 - `npm run lint`、`npm run typecheck`、`npm test`、`npm run build`、`docker compose config`、`docker compose up --build` 全部通过。
-- 部署到真域名，HTTPS 可用。
+- 部署到 `https://106.12.130.25/`，浏览器信任证书且自动续期；HTTP 仅跳转 HTTPS，保留 Secure cookie 与原有鉴权。旧 sslip.io 域名停止提供应用，不重定向到 IP，不再申请/续期其证书。
+- 保留现有账号、库存及全部历史；不以明文 HTTP、自签证书或绕过浏览器警告替代。若 IP 被云厂商拦截，如实报告，不通过换端口或隧道规避管理限制。

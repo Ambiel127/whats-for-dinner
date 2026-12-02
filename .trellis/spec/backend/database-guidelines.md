@@ -415,3 +415,65 @@ comparison correct without a conversion layer.
     (`database-guidelines.md` → Schema Comments). This shipped once already:
     the first pass at M2 comments put every table description above the
     statement and had to be redone.
+
+
+## Scenario: Actual deductions and durable confirmation idempotency
+
+### 1. Scope / Trigger
+A confirmation crosses UI, HTTP, service and SQLite. Button disabling and
+`retry: false` do not prevent a replayed HTTP request, and clamping stock without
+clamping the event makes undo invent inventory.
+
+### 2. Signatures
+- `POST /api/consumption` → `ConsumptionEvent` (201, including replay).
+- `ConsumptionInputSchema` requires `idempotencyKey: UUID`.
+- New migration `006_consumption_idempotency.sql` adds nullable
+  `consumption_events.idempotency_key` and `request_hash`, with a unique key
+  index. Pre-existing rows remain NULL; never edit migration 003.
+
+### 3. Contracts
+- One key per confirmation screen/intent; rerenders and explicit retries reuse
+  it. Re-entering confirmation creates a new key. HTTP forwards it unchanged.
+- Hash the canonical recipe reference and item payload sorted by inventory id.
+  Do not include the key or current stock in the hash.
+- Inside `db.transaction(fn).immediate()`, resolve a prior key before consulting
+  current inventory; same request returns its current original event, even
+  after undo. Different payload with the same key is a conflict.
+- Each applied line is `Math.min(requested, currentStock)`; only positive
+  applied amounts enter history. Undo adds those amounts to current stock.
+- Validation/calculation, stock changes, key and event writes commit together.
+  Mock uses staged state updates for the same atomic semantics.
+- New-key confirmations are distinct intents. Do not auto-retry mutations.
+  No environment variables or new dependencies are required.
+
+### 4. Validation & Error Matrix
+| Condition | Result |
+|---|---|
+| Missing/malformed UUID, nonpositive quantity, duplicate inventory id | 400 validation_failed |
+| Missing inventory item | 404 not_found |
+| Changed stock unit | 400 validation_failed |
+| All actual amounts zero | 409 conflict; no event or reserved key |
+| Some actual amounts zero | Skip zero lines; commit positive amounts |
+| Known key, same normalized payload | Return original event; no stock write |
+| Known key, different payload | 409 conflict; no write |
+
+### 5. Good/Base/Bad Cases
+- Base: stock 4, request 2 → stock 2, event 2.
+- Good: stock 2, request 5 → stock 0, event 2; undo restores 2.
+- Bad: saving request 5 as event quantity would make undo incorrectly restore 5.
+
+### 6. Tests Required
+Assert actual quantities in both response and SQL; undo after over-request and
+manual correction; mixed/all-zero behavior; atomic rollback without reserving
+the key; duplicate-line rejection; repeated/concurrent same-key requests,
+reordered items, different payload conflict, distinct keys, replay after undo,
+and persistence across a connection reopen. UI retry keeps its key; mock mirrors
+the server, HTTP transmits the UUID, and normal query invalidation still runs.
+
+### 7. Wrong vs Correct
+- Wrong: `UPDATE ... MAX(0, quantity - requested)` then save `input.items`.
+- Correct: calculate `applied = Math.min(requested, stock)`, update by applied,
+  and save only applied items within the immediate transaction.
+- Wrong: assuming a disabled submit button provides backend idempotency.
+- Correct: persist the intent key with a unique constraint and check it under
+  the same transaction as inventory/event writes.

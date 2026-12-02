@@ -352,6 +352,7 @@ export type ConsumptionItem = z.infer<typeof ConsumptionItemSchema>;
  * 显式触发才提交，看菜谱本身不产生任何扣减。
  */
 export const ConsumptionInputSchema = z.object({
+  idempotencyKey: z.uuid({ error: '请重新进入扣减确认页后重试' }),
   recipeId: z.string().nullable(),
   recipeSource: z.string().nullable(),
   recipeTitle: z.string().nullable(),

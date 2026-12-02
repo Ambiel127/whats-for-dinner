@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto';
 import type {
   ConsumptionEvent,
   ConsumptionInput,
+  ConsumptionItem,
 } from '../../../shared/schemas.js';
 import type { Db } from '../../db/connection.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../http/errors.js';
-import * as inventoryRepo from '../inventory/repository.js';
 import * as repo from './repository.js';
 
 /**
@@ -34,48 +35,84 @@ export function confirmConsumption(
   deps: ConsumptionDeps,
   input: ConsumptionInput,
 ): ConsumptionEvent {
-  const now = deps.now().toISOString();
   const db = deps.db;
+  // 仅按请求本身计算指纹：不包含 key、当前库存，也不依赖明细顺序。
+  const requestHash = createHash('sha256')
+    .update(
+      JSON.stringify({
+        recipeId: input.recipeId,
+        recipeSource: input.recipeSource,
+        recipeTitle: input.recipeTitle,
+        items: input.items
+          .map(({ inventoryItemId, quantity, unit }) => ({ inventoryItemId, quantity, unit }))
+          .sort((a, b) =>
+            a.inventoryItemId < b.inventoryItemId
+              ? -1
+              : a.inventoryItemId > b.inventoryItemId
+                ? 1
+                : 0,
+          ),
+      }),
+    )
+    .digest('hex');
 
-  return db.transaction(() => {
-    // 逐件校验：库存存在、数量为正、单位未变。任何一件不过 → 全部回滚。
-    for (const entry of input.items) {
-      const target = inventoryRepo.getById(db, entry.inventoryItemId);
-      if (!target) {
-        throw new NotFoundError('inventory_item', entry.inventoryItemId);
+  return db
+    .transaction(() => {
+      const prior = repo.getEventByIdempotencyKey(db, input.idempotencyKey);
+      if (prior) {
+        if (prior.requestHash !== requestHash) {
+          throw new ConflictError('这次确认的内容已变化，请重新进入扣减确认页');
+        }
+        return prior.event;
       }
-      if (entry.quantity <= 0) {
-        throw new ValidationError('扣减数量必须是正数');
+
+      // 先校验/计算全部明细，再一次提交实际移动量，零库存行不写历史。
+      const seen = new Set<string>();
+      const appliedItems: ConsumptionItem[] = [];
+      for (const entry of input.items) {
+        if (seen.has(entry.inventoryItemId)) {
+          throw new ValidationError('同一件商品不能重复扣减，请合并后重试');
+        }
+        seen.add(entry.inventoryItemId);
+        if (!Number.isFinite(entry.quantity) || entry.quantity <= 0) {
+          throw new ValidationError('扣减数量必须是正数');
+        }
+        const target = repo.getInventoryStock(db, entry.inventoryItemId);
+        if (!target) {
+          throw new NotFoundError('inventory_item', entry.inventoryItemId);
+        }
+        if (target.unit !== entry.unit) {
+          throw new ValidationError(`「${target.displayName}」的单位已变化，请刷新后重试`);
+        }
+        const applied = Math.min(entry.quantity, target.quantity);
+        if (applied > 0) appliedItems.push({ ...entry, quantity: applied });
       }
-      if (target.unit !== entry.unit) {
-        throw new ValidationError(`「${target.displayName}」的单位已变化，请刷新后重试`);
+      if (appliedItems.length === 0) {
+        throw new ConflictError('所选商品已用完，请刷新库存后重新确认');
       }
-    }
 
-    // 扣减当前库存（数量 >= 0 兜底，事务串行化下理论不可达负值）。
-    for (const entry of input.items) {
-      db.prepare(
-        `UPDATE inventory_items
-            SET quantity = MAX(0, quantity - @amount),
-                updated_at = @updatedAt
-          WHERE id = @id`,
-      ).run({ id: entry.inventoryItemId, amount: entry.quantity, updatedAt: now });
-    }
+      const now = deps.now().toISOString();
+      for (const entry of appliedItems) {
+        repo.moveInventoryQuantity(db, entry.inventoryItemId, -entry.quantity, now);
+      }
 
-    const event = {
-      id: deps.newId(),
-      recipeId: input.recipeId,
-      recipeSource: input.recipeSource,
-      recipeTitle: input.recipeTitle,
-      items: input.items,
-      occurredAt: now,
-    };
-    repo.insertAppliedEvent(db, event);
+      const event = {
+        id: deps.newId(),
+        recipeId: input.recipeId,
+        recipeSource: input.recipeSource,
+        recipeTitle: input.recipeTitle,
+        items: appliedItems,
+        occurredAt: now,
+        idempotencyKey: input.idempotencyKey,
+        requestHash,
+      };
+      repo.insertAppliedEvent(db, event);
 
-    const created = repo.getEventById(db, event.id);
-    if (!created) throw new Error('插入扣减事件后无法读回');
-    return created;
-  })();
+      const created = repo.getEventById(db, event.id);
+      if (!created) throw new Error('插入扣减事件后无法读回');
+      return created;
+    })
+    .immediate();
 }
 
 /**
@@ -87,45 +124,42 @@ export function undoConsumption(deps: ConsumptionDeps, eventId: string): Consump
   const now = deps.now().toISOString();
   const db = deps.db;
 
-  return db.transaction(() => {
-    const original = repo.getEventById(db, eventId);
-    if (!original) {
-      throw new NotFoundError('consumption_event', eventId);
-    }
-    // 撤销事件的本身不可再撤销；已撤销的扣减不可重复撤销。
-    if (original.reversesEventId !== null) {
-      throw new NotFoundError('consumption_event', eventId);
-    }
-    if (original.status === 'undone' || repo.hasReverseFor(db, eventId)) {
-      throw new ConflictError('这条记录已经撤销过了');
-    }
+  return db
+    .transaction(() => {
+      const original = repo.getEventById(db, eventId);
+      if (!original) {
+        throw new NotFoundError('consumption_event', eventId);
+      }
+      // 撤销事件的本身不可再撤销；已撤销的扣减不可重复撤销。
+      if (original.reversesEventId !== null) {
+        throw new NotFoundError('consumption_event', eventId);
+      }
+      if (original.status === 'undone' || repo.hasReverseFor(db, eventId)) {
+        throw new ConflictError('这条记录已经撤销过了');
+      }
 
-    // 加回原数量。商品若已被删除则跳过（有扣减历史的商品不允许删除，
-    // 这里仅作防御；`inventory/repository.hasConsumptionHistory` 已挡住）。
-    for (const entry of original.items) {
-      db.prepare(
-        `UPDATE inventory_items
-            SET quantity = quantity + @amount,
-                updated_at = @updatedAt
-          WHERE id = @id`,
-      ).run({ id: entry.inventoryItemId, amount: entry.quantity, updatedAt: now });
-    }
+      // 加回原数量。商品若已被删除则跳过（有扣减历史的商品不允许删除，
+      // 这里仅作防御；`inventory/repository.hasConsumptionHistory` 已挡住）。
+      for (const entry of original.items) {
+        repo.moveInventoryQuantity(db, entry.inventoryItemId, entry.quantity, now);
+      }
 
-    const undoEvent = {
-      id: deps.newId(),
-      recipeId: original.recipeId,
-      recipeSource: null,
-      recipeTitle: original.recipeTitle,
-      reversesEventId: eventId,
-      items: original.items,
-      occurredAt: now,
-    };
-    repo.insertUndoEvent(db, undoEvent);
+      const undoEvent = {
+        id: deps.newId(),
+        recipeId: original.recipeId,
+        recipeSource: null,
+        recipeTitle: original.recipeTitle,
+        reversesEventId: eventId,
+        items: original.items,
+        occurredAt: now,
+      };
+      repo.insertUndoEvent(db, undoEvent);
 
-    const created = repo.getEventById(db, undoEvent.id);
-    if (!created) throw new Error('插入撤销事件后无法读回');
-    return created;
-  })();
+      const created = repo.getEventById(db, undoEvent.id);
+      if (!created) throw new Error('插入撤销事件后无法读回');
+      return created;
+    })
+    .immediate();
 }
 
 /** 全部扣减/撤销历史，按时间倒序。撤销记录不消失。 */
