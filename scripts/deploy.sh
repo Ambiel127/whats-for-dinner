@@ -62,7 +62,10 @@ check_resources() {
     [[ $(inspect '{{index .Config.Labels "com.docker.compose.service"}}' "$container") == "$service" ]] || die 'Wrong Compose service'
     [[ $(inspect '{{.State.Running}}' "$container") == true ]] || die "$service not running; diagnose before retry"
     [[ $(inspect '{{range $name, $network := .NetworkSettings.Networks}}{{$name}}{{"\n"}}{{end}}' "$container") == "${project}_wfd" ]] || die 'Unexpected network'
-    mounts=$(inspect '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}:{{.Destination}}{{"\n"}}{{end}}{{end}}' "$container" | sort)
+    # Docker adds LF after the template's final LF. Strip trailing framing via
+    # command substitution BEFORE sorting, or the empty row sorts to the front.
+    mounts=$(inspect '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}:{{.Destination}}{{"\n"}}{{end}}{{end}}' "$container")
+    mounts=$(printf '%s\n' "$mounts" | sort)
     if [[ $service == app ]]; then
       expected=$(printf '%s\n' "${project}_wfd-data:/data" "${project}_wfd-backups:/backups" | sort)
     else

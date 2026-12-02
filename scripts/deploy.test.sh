@@ -58,7 +58,18 @@ elif cmd == 'docker':
             print('caddy-id bind:/protected-snapshot/Caddyfile:/etc/caddy/Caddyfile:false;')
         elif '.Mounts' in fmt:
             names = ['wfd-data:/data', 'wfd-backups:/backups'] if app else ['wfd-caddy-data:/data', 'wfd-caddy-config:/config']
-            print('\n'.join('wrong_' + n if mode == 'wrong-volumes' else 'wfd-preview_' + n for n in names))
+            names = ['wfd-preview_' + n for n in names]
+            if mode == 'wrong-volumes' or (mode == 'wrong-caddy-volumes' and not app): names[0] = 'wrong_' + names[0]
+            mount_mode = mode.removeprefix('caddy-') if not app else mode
+            if mount_mode == 'missing-volume': names.pop()
+            if mount_mode == 'extra-volume': names.append('unexpected:/extra')
+            if mount_mode == 'duplicate-volume': names.append(names[0])
+            if mount_mode == 'embedded-blank-volume': names.insert(1, '')
+            if mount_mode == 'wrong-destination': names[0] += '-wrong'
+            if mount_mode == 'inspect-mounts-fail': fail()
+            # Each template row ends in LF; Docker inspect adds its own LF.
+            # Real VPS output: app 61 bytes, Caddy 71 bytes, both end in LF LF.
+            print('\n'.join(names) + '\n')
         else: raise Exception(fmt)
     elif args[:2] == ['image', 'inspect']:
         tag = args[-1]
@@ -175,9 +186,23 @@ new_case input; request "$a"
 for invalid in main '' 'aaa;id' "${a^^}" " $a"; do run_fail "$invalid"; done
 if bash "$script" "$a" extra > /dev/null 2>&1; then exit 1; fi
 [[ ! -s $TEST_ROOT/calls ]]; pass 'strict single lowercase full SHA'
-for mode in fetch-fail wrong-object not-ancestor wrong-project wrong-volumes build-fail revision-fail backup-fail backup-integrity collision-exhausted; do
+new_case docker-mount-shape; request "$a"
+python3 - <<'PY'
+import subprocess
+fmt = r'{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}:{{.Destination}}{{"\n"}}{{end}}{{end}}'
+for service, size in [('app', 61), ('caddy', 71)]:
+    raw = subprocess.check_output(['docker', 'inspect', '--format', fmt, 'wfd-preview-'+service+'-1'])
+    assert len(raw) == size and raw.endswith(b'\n\n'), repr(raw)
+    assert subprocess.run(['sort'], input=raw, capture_output=True, check=True).stdout.startswith(b'\n')
+PY
+run_ok "$a"
+pass 'real Docker mount output framing (app 61/Caddy 71 bytes) passes strict checks through publish'
+for mode in fetch-fail wrong-object not-ancestor wrong-project wrong-volumes wrong-caddy-volumes missing-volume extra-volume duplicate-volume embedded-blank-volume wrong-destination inspect-mounts-fail caddy-missing-volume caddy-extra-volume caddy-duplicate-volume caddy-embedded-blank-volume caddy-wrong-destination caddy-inspect-mounts-fail build-fail revision-fail backup-fail backup-integrity collision-exhausted; do
   new_case "$mode"; request "$a"; echo "$mode" > "$TEST_ROOT/mode"
   run_fail "$a"; no_replace; unchanged
+  case $mode in
+    *volume*|*wrong-destination|*inspect-mounts-fail) ! grep -q '^docker build ' "$TEST_ROOT/calls" ;;
+  esac
   pass "$mode preserves original service/state/images"
 done
 for mode in stale prestop-stale; do

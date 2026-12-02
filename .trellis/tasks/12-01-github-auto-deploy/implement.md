@@ -3,9 +3,10 @@
 ## 当前阶段与启动门禁
 
 - 状态：`in_progress`；最终摘要后用户明确回复“实施”，已启动任务，批准 Git 拉取、VPS 构建、最近 3 版本、先停删旧 app 再启动新 app。启动审批已满足，无须重复等待或运行 `task.py start`。
-- 已完成本地实现、隔离测试、静态审查与专用凭据初始化；本文件、`prd.md`、`design.md` 和 JSONL 不代表已部署。验证详情见 `research/implementation-verification.md`，初始化见 `research/remote-initialization.md`。
-- 稳定入口 `/opt/whats-for-dinner/shared/deploy.sh` 尚未安装；未 commit/push、未运行 Actions、真实 Docker build 或服务替换。提交仍须展示文件分组及 Conventional Commit 信息并取得确认。
-- 默认测试首次为 288/289（既有 M4 测试 5000ms 超时）；仅以 `--testTimeout=15000` 重跑时 289/289。未改配置，workflow 仍用默认时限，不能将默认门禁记为完全通过。
+- 已完成本地实现、静态审查与凭据初始化；**首次真实 Actions 已失败，未完成发布验收**。最新证据见 `research/first-run-mount-failure.md`，旧本地验证见 `research/implementation-verification.md`，初始化历史见 `research/remote-initialization.md`。
+- 用户 `m05512` 已批准原两组 commit/push（主会话交接）；已推送 `093c9c343321c8d1cceb3f37f188b87e135f7f72` 与 `eb2ad3747471af1bf34871fdfe334e319dc5b84a`。稳定入口已安装，root:root 0700、旧 SHA256 `e398200f9edf439a92ad2732903e20a551481f5f04bcc06611d2d29d565b6b6c`。
+- 首 run https://github.com/Ambiel127/whats-for-dinner/actions/runs/46785379841 ，head `eb2ad3747471af1bf34871fdfe334e319dc5b84a`：npm ci/typecheck/lint/**默认时限 23 文件 289 测试**/build/隔离测试全部通过；受限 SSH 部署在 fetch 的 mount 校验失败，未进入 build/backup/stop/rm/up，独立 HTTPS step skipped。既存 18 vulnerabilities（1 low/14 moderate/2 high/1 critical）不在本任务升级范围。
+- 真实 Docker mount 双 LF 已只读实证；本地修复为先捕获输出再排序，保留严格四卷校验。Linux 隔离回归 45/45；修正版 hash `57e8baa0b9cefd4dde0957ee6c9adf6ad918bb001697406df3466b11ca3fd7fa`，尚未提交/推送/安装或远端执行，仍须用户对新提交确认。旧 Windows 默认时限超时是历史记录，不能覆盖首 run 默认门禁通过事实。
 - 若仓库状态、风险或可见性有未决事项，先修订计划并询问，不启用 workflow/修改线上服务。
 
 ## 0. 只读前置与取证（规划期间可执行）
@@ -56,19 +57,19 @@ bash scripts/deploy.test.sh
 # 如 CI 安装了 shellcheck，同步检查；不能用缺失工具跳过核心行为测试。
 ```
 
-已完成范围：本节脚本/说明与隔离测试，不代表生产执行。Bash 语法检查通过；WSL Ubuntu / Python 3.10.12 / 真实 flock / `WFD_TEST_NODE=node.exe` 隔离套件最终 31/31、exit 0，含首次失败→拒绝重试→按文档恢复 baseline→同 SHA 成功回归。Docker/Git/curl 为假命令，未真实恢复服务或数据库。
+已完成范围：本节脚本/说明与隔离测试，不代表生产替换成功。初版 WSL 隔离套件 31/31 未模拟真实 CLI 双 LF，首 Actions 暴露此缺口。修正 fake 后未修脚本先 red（同一 mount 报错）；修复后 Bash 语法通过，WSL Ubuntu / Python 3.10.12 / 真实 flock / `WFD_TEST_NODE=node.exe` 最终 **45/45、exit 0**，含真实 app 61/Caddy 71 字节 shape 的全流程、两服务缺/多/重复/错卷/错目标/inspect 失败/嵌入空行的 build 前拒绝，以及原 baseline 恢复与保留并发回归。Docker/Git/curl 为假命令，未真实恢复服务或数据库。
 
 回退点：此阶段只跑假命令；未触碰生产服务。
 
 ## 3. Actions 与质量门禁
 
-下列 workflow 勾选表示实现/静态审查已完成，不表示 Actions 已运行。
+首 Actions 已实际运行；下列区分实现检查、真实门禁和未完成的发布验收，不能把门禁通过当成部署成功。
 
 - [x] main push workflow：checkout 精确 SHA、Node 22、npm ci、typecheck/lint/test/build、部署脚本测试、示例 Compose config。
 - [x] 最小 `contents: read`，审查并固定第三方 Actions 提交；部署 concurrency 不取消正在执行的替换，远端锁防御手动并发。
 - [x] 门禁通过才安装临时专用 SSH key/known_hosts 并调用固定远程入口；不依赖可变第三方 SSH action。
 - [x] PyYAML 字段检查及人工静态审查通过：远端参数只传 `${{ github.sha }}`；凭据临时文件权限正确、trap 清理，无 `set -x`。此结果不等于 actionlint/真实 Actions expression 运行验证。
-- [ ] 完成 `npm ci` 与默认时限测试门禁的真实验证；actionlint、shellcheck 尚未运行（不能据字段检查声称已通过）。
+- [x] 首 Actions 中 `npm ci`、typecheck/lint、默认时限 23 文件/289 测试、live build、隔离脚本和示例 Compose config 全部通过；actionlint、shellcheck 尚未运行。
 
 验证：
 
@@ -84,41 +85,44 @@ docker compose --env-file .env.example config --quiet
 git diff --check
 ```
 
-已有验证：Windows Node 22.22.1 上 typecheck/lint、live build（372 菜谱）exit 0；默认测试首次 288/289，临时提高时限至 15000ms 后 23 文件 289/289、exit 0（114.63s），未修改配置或 workflow 默认时限。隔离部署套件 31/31、示例 Compose config quiet、PyYAML 字段检查与 diff check 均 exit 0。`npm ci`、真实 Docker build、Actions 未运行，不能视为全套门禁已通过。详情及环境边界见 `research/implementation-verification.md`。
+当前真实门禁以首 Actions 为准：上述检查全部 success，默认测试 23 文件/289 通过；npm ci 报既存 18 项漏洞，未擅自升级。受限 SSH 部署失败、独立 HTTPS step skipped。旧 Windows 首次默认测试 288/289 与临时 15000ms 重跑 289/289 保留为历史，不再作为当前默认门禁阻塞。本轮本地 typecheck/lint、Bash 语法、45/45 Linux 隔离套件与 diff check exit 0；未重跑本轮业务测试/ci/build，未运行真实 Docker build。新旧证据分别见 `research/first-run-mount-failure.md` 与 `research/implementation-verification.md`。
 
 Windows 本地不适合的 Linux/Docker 检查移到 Linux runner/VPS 隔离目录，明确记录运行环境；不能报告未运行项已通过。
 
 ## 4. 安全接管与仓库准备
 
 - [x] 审查本地已部署 WIP 并脱敏，候选提交排除 `.idea/`、真实 `.env`、密钥、数据库及构建缓存；独立审查见 `research/pre-push-review.md`，最终暂存清单仍须提交前复核。
-- [ ] 读取 commit skill，按规范展示分组改动和 Conventional Commit message，用户确认后才 commit；不得 `git add .` 随意纳入未跟踪文件。
+- [x] 原两组提交已按主会话展示并获用户 `m05512` 批准后 commit/push；完整 SHA 见本文件顶部。不得 `git add .` 纳入无关文件；本次修正须另展示并确认，不沿用旧批准。
 - [x] 为本地设置用户指定 origin；已有远程历史只允许正常 fast-forward/协调合并，不 force。
 - [x] 两把专用 key 分离：GitHub Actions → VPS 的受限部署 key；VPS → 此 GitHub 仓库的只读 Deploy Key；现有个人 key 不上传 Actions。
 - [x] 新 key 最小文件权限，authorized_keys 仅追加受限行；known_hosts 使用可信来源核实的主机 key，保留既有 SSH/fail2ban。
-- [x] 设置仓库 `DEPLOY_SSH_KEY` Secret 与四个 Variables，未输出私钥/生产 env；受限 `shared/deploy-entry.sh` 只接受 SHA，非法输入与 loopback sshd 拒绝任意命令验证通过。尚不证明 runner 公网连通性。
-- [x] 建空 `repo.git`（无 refs、未 fetch）与受限 wrapper，保留原快照/已有 snapshot 镜像标签；已记录原 project/四卷、安全字段、只读关键表计数/迁移版本与完整性，详见 `research/remote-initialization.md`。
-- [ ] 安装受审稳定脚本 `shared/deploy.sh`（尚未安装），完成真实发布前备份与副本校验。脚本已实现复用旧镜像编译后备份模块及同秒冲突有限重试，但尚未在生产执行；不能调用镜像中不存在的 scripts/restore.mjs。
+- [x] 设置仓库 `DEPLOY_SSH_KEY` Secret 与四个 Variables，未输出私钥/生产 env；受限 wrapper 拒绝任意命令验证通过。首 Actions 已实际进入 deploy fetch，验证 runner 公网受限 SSH 与 VPS 仓库 fetch 路径。
+- [x] 初始化时建立空 `repo.git` 与受限 wrapper，基线记录见 `research/remote-initialization.md`；首 run 已 fetch，不能再描述为当前无 refs。保留原快照/snapshot 镜像、project/四卷。
+- [x] 初版稳定 `shared/deploy.sh` 已安装 root:root 0700，旧 hash 见顶部；首 run fetch mount 校验报错，未进入备份。修正版本轮未安装。
+- [ ] 完成真实发布前备份与副本校验。脚本已实现旧镜像编译后备份模块与同秒冲突有限重试，尚未在生产执行；不能调用镜像中不存在的 scripts/restore.mjs。
 - [x] 保留现有 Caddy 与其绑定的 `20261201T063244Z-snapshot/Caddyfile`；本任务不 reload/recreate 代理、不迁移挂载。生产 env 使用 `shared/env/production.env`，不得误建 shared/.env。
 
 回退点：移除新增密钥行/禁用 workflow 可撤销自动化；不得覆盖原 authorized_keys、`.env`、卷或历史快照。若初始化检验不通过，保持原应用在线，不 push 启用 workflow。
 
 ## 5. 推送并验证真实流水线
 
-- [ ] push main，记录 Actions run URL、触发 SHA、门禁结果；等待远端构建与替换，不手工部署冒充 Actions 成功。
+- [x] 原两组已 push main，首 run URL/SHA/真实门禁和 fetch 阶段失败已记录于 `research/first-run-mount-failure.md`；未手动部署冒充成功。
+- [ ] 修正版另获新提交批准及稳定入口安装批准后，触发新的精确 SHA 真实 run；远端 build/backup/替换/健康仍待验证。
 - [ ] 定向检查线上 app 镜像 tag/revision 与目标 SHA 一致；停止/删除/启动顺序日志正确。
 - [ ] Caddy 容器 ID/证书卷和数据/备份卷名称与接管前一致；公网只用可信 HTTPS，不 `curl -k` 假验收。
 - [ ] 首页与 `/api/health` 200，未认证库存 401；无凭据写入前端/日志；数据库完整性/关键表计数及迁移版本合理，不被空卷替换。
 - [ ] 记录真实版本数；三版本/失败测试以自动测试覆盖，不为了验收在生产造 4 次停机。
 - [x] 同 schema 镜像恢复流程已用隔离假命令测试：baseline 双 `-f` override、固定 image ID、`SCHEMA_COMPATIBLE=yes`、共享锁，以及首次失败后恢复 baseline 再同 SHA 成功。未真实恢复服务或数据库，不替代本节线上验收。
-- [ ] 失败按设计处理并报告，修复后重跑同一意图；不删持久卷、不自动降级库。
+- [x] 首次失败已报告并只读定位 Docker CLI 末尾双 LF → sort 首空行；保留严格四卷校验，补齐 Linux 45/45 与 spec。app/Caddy ID/镜像/current 与基线不变，无成功账本，无候选 release，未停服务。没有删除卷、降级库或写远端配置。
+- [ ] 修复后的真实新 run/发布仍待批准后执行；不能用隔离通过覆盖真实失败。
 
 ## 6. 独立复核与收尾
 
-- [x] 已完成独立 trellis-check 本地审查与最终定向复核：P1 已补齐、隔离套件 31/31，未发现未解决 P0/P1；不等于自动部署验收完成，见 `research/implementation-verification.md`。
-- [ ] 真实 run 产生后，独立复核 Actions、线上镜像/容器/卷/数据和发布日志证据。
+- [x] 首 run 前曾完成独立 trellis-check 本地审查与定向复核（31/31、当时未发现未解决 P0/P1）；真实首 run 证明该静态结论漏掉 Docker 输出 framing，不能覆盖真实失败，见 `research/implementation-verification.md`。
+- [ ] 主会话安排独立复核本次修正/45 项回归与首 run 失败证据；成功真实 run 后再复核线上镜像/容器/卷/数据和发布日志证据。
 - [x] 发布安全 spec 已补充并审查（backend quality 的 SHA-pinned single-instance deployment 契约），未复制整份运维文档。
-- [x] 已记录本地重跑结果及默认测试超时限制、初始化和旧 M4 WIP 独立审查/脱敏证据；未运行项明确列出，见 `research/implementation-verification.md`、`research/pre-push-review.md`。
-- [ ] 完成剩余真实门禁/提交批准；提交后若有修正，按 commit skill 再次展示并确认；说明哪次 push 已实际部署。
+- [x] 已记录历史 Windows 默认超时/重跑条件、初始化与旧 M4 WIP 独立审查/脱敏证据；现补齐首 Actions 默认门禁成功及 fetch 失败、本次只读实证/45 项回归与未运行边界，见 `research/first-run-mount-failure.md`、`research/implementation-verification.md`、`research/pre-push-review.md`。
+- [ ] 首 run 质量门禁通过但未发布；本次修正按 commit skill 再次展示并确认后才能提交/推送，管理员另获批准后更新稳定脚本。后续须明确哪次 push 实际成功部署，不得将首失败 run 标成上线。
 - [ ] 实际上线后补齐运行 URL/SHA、真实保留数量及验收证据，再按工作流记录 journal、归档任务；用户未授权时不自行提交额外无关文件。
 
 ## 成功标准映射

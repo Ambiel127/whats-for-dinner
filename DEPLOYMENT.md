@@ -35,7 +35,7 @@
     successful.tsv              # 成功版本审计账本，最新在首行
 ```
 
-新增文件前遵守远端目录规范，保留现有 artifacts/logs/快照。安装本仓库 `scripts/deploy.sh` 为 `shared/deploy.sh`，root:root、0750；shell 通过 Bash 执行。脚本只接受一个小写 40 位 Git SHA，不接受分支名或其它选项。`WFD_DEPLOY_BASE` 仅供管理员/隔离测试覆盖目录，SSH wrapper 不向用户开放此环境变量。
+新增文件前遵守远端目录规范，保留现有 artifacts/logs/快照。安装本仓库 `scripts/deploy.sh` 为 `shared/deploy.sh`，root:root、0700（与 `deploy-entry.sh` 一致）；shell 通过 Bash 执行。本次 `DEPLOY_USER=root`，两份入口均为 root-only，不是共享组部署方案。脚本只接受一个小写 40 位 Git SHA，不接受分支名或其它选项。`WFD_DEPLOY_BASE` 仅供管理员/隔离测试覆盖目录，SSH wrapper 不向用户开放此环境变量。
 
 ### 两个独立密钥方向
 
@@ -136,6 +136,7 @@ docker inspect --format '{{.Id}}' wfd-preview-caddy-1
 ## 失败处理与人工镜像恢复
 
 - fetch/build/backup/pre-stop 核验失败：不停止旧 app、不推进成功账本/current、不清理旧成功镜像。
+- `Unexpected persistent mounts; refusing empty/replacement volumes`：只读核对四个原卷名及目标路径，不能绕过检查或创建替代卷。首次 Actions 已确认 Docker 模板逐行 LF 加上 CLI 末尾 LF 会令 `sort` 产生首行空白；脚本须先捕获输出移除尾部换行，再排序严格比较。缺卷、多卷、重复卷、错名/错目标仍必须拒绝。修正版仅提交到仓库不会自动更新稳定入口，管理员重新审核并获准安装前仍运行旧脚本；不要盲目重跑失败 run。
 - stop/rm/up/容器健康/HTTPS 失败：返回非零，保留原成功记录/回退镜像；新 app 可能在运行、不健康，或已被删除且不存在。**不保证旧服务仍在线，不自动启动旧镜像，不自动恢复数据库。** 不输出完整环境/日志；定向查看 health/status 诊断，日志另行脱敏。
 - 已有成功账本且 app 仍运行但不健康：重试不会因同 SHA 已登记而跳过，可在备份和其余门禁通过时按正常替换恢复。
 - **首次接管尚无账本，候选已启动却 HTTPS 失败**：正常重试会被 baseline 身份门禁阻止，这是有意 fail closed。不能删除检查或伪造账本；先按下方 baseline override 恢复已核验、schema 兼容的 baseline，确认健康后再重试同一 SHA。

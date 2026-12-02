@@ -1,6 +1,22 @@
-# 实施与验证状态（2026-12-01，未发布）
+# 实施与验证证据（历史本地阶段 + 首次真实 Actions）
 
-## 来源与结论边界
+## 最新状态（2026-12-02，优先于下方历史记录）
+
+- 用户 `m05512` 已批准原两组 commit/push（主会话交接），已推送 `093c9c343321c8d1cceb3f37f188b87e135f7f72` 与 `eb2ad3747471af1bf34871fdfe334e319dc5b84a`。稳定 `shared/deploy.sh` 已安装 root:root 0700、hash `e398200f9edf439a92ad2732903e20a551481f5f04bcc06611d2d29d565b6b6c`。
+- 首 run https://github.com/Ambiel127/whats-for-dinner/actions/runs/46785379841 ，head `eb2ad3747471af1bf34871fdfe334e319dc5b84a`，conclusion **failure**。npm ci、typecheck、lint、**默认时限 23 文件/289 测试**、live build、隔离部署脚本/示例 Compose config 全部 success。既存依赖漏洞 18 项（1 low/14 moderate/2 high/1 critical），在排除范围，未升级。
+- 受限 SSH 部署 `phase=fetch` 报 `Unexpected persistent mounts; refusing empty/replacement volumes`，未进入 build/backup/stop/rm/up，独立 HTTPS step skipped；app/Caddy ID、镜像与 current 保持基线，无成功账本/候选 release。**质量门禁通过不等于部署成功**。
+- 只读实证 Docker mount stdout：app 61/Caddy 71 字节、末尾双 LF；旧管道先 sort 将空行排到首部，严格 expected 不匹配。原 fake 只输出单 LF，31/31 未覆盖真实边界。
+- 本轮先使保真 fake 回归 red，再修脚本为先捕获 stdout 后排序；两服务错/缺/多/重复卷、错目标、inspect 失败/中间空行仍 fail closed。WSL Ubuntu/Python 3.10.12/真实 flock/Node 22 `node.exe`：Bash 语法 + **45/45 隔离套件** exit 0；Windows typecheck/lint、diff check exit 0。shellcheck/actionlint 未运行。本轮未重跑全量业务测试/ci/build，未执行真实部署或数据库恢复。
+- 本地新 hash `57e8baa0b9cefd4dde0957ee6c9adf6ad918bb001697406df3466b11ca3fd7fa`；未 commit/push/安装/调用远端部署，远端旧 hash 不变。新提交仍须用户另行确认，原 `m05512` 不自动授权本次修正。
+- 完整运行/字节/红绿验证/远端对照与剩余验收：[`first-run-mount-failure.md`](./first-run-mount-failure.md)。任务继续 in_progress，等待后续获批更新稳定入口及真实 Actions；不能用旧静态结论覆盖此次真实失败，也不能再声称当前默认 Actions 门禁未通过。
+
+---
+
+## 以下为 2026-12-01 本地阶段历史快照（非当前状态）
+
+下方“尚未安装/推送/运行”“默认门禁未通过”“31/31”均仅描述当时阶段，已由上述首 run 与修复实证更新；保留原验证条件和失败记录，不据此推翻新证据。
+
+## 来源与结论边界（历史）
 
 - 本记录整理主会话确认的实现交接 `c8e60144`、最终独立 trellis-check 定向复核，以及本任务现有 research；`c8e60144` 是交接标识，不是已提交的 Git SHA。
 - 当前任务 `task.json.status=in_progress`，`task.py current --source` 指向 `.trellis/tasks/12-01-github-auto-deploy`。批准与启动已完成，不需重复等待实施审批；提交仍须展示文件分组/Conventional Commit 信息并取得确认。

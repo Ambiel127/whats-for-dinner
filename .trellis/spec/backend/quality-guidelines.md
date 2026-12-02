@@ -229,6 +229,11 @@ operator procedures live in `DEPLOYMENT.md`, not in application services.
 - Keep production env separate from source. Fix project `wfd-preview`; preserve
   its existing network, data/backup/certificate volumes and Caddy source snapshot.
   Switching `current` does not rebind a running Caddy file mount.
+- Treat CLI output framing as a real boundary: Docker inspect appends LF after
+  a Go template that may already end in LF. Capture mount output before sorting
+  so Bash removes trailing newlines before an empty row can sort to the front.
+  Still compare the exact named-volume/destination rows; do not filter arbitrary
+  blank rows, deduplicate, skip validation or create replacement volumes.
 - Register a version only after health/HTTPS checks. Keep the latest three
   distinct successful app versions, including current and the initial baseline.
   Only targeted managed image tags may be retired; never auto-delete source
@@ -256,6 +261,11 @@ operator procedures live in `DEPLOYMENT.md`, not in application services.
 Run `bash -n scripts/deploy.sh scripts/deploy.test.sh` and the isolated deployment
 suite with fake commands/temp directories. Assert ordering, failures, stale and
 concurrent requests, repeat SHA, four-to-three retention and malicious state.
+Fake Docker must reproduce real CLI bytes, including template LF + CLI LF
+(observed mount output: app 61 bytes, Caddy 71 bytes). This shape must pass the
+full protocol; missing/extra/duplicate/wrong volumes, wrong destinations and
+inspect failures must still reject before build/stop. Preserve embedded empty
+rows as mismatches rather than masking them with a broad blank-line filter.
 A real Actions run plus independent trusted HTTPS/401 checks and before/after
 container/volume/data-count evidence are required before claiming rollout works.
 Mock tests do not establish production SSH, certificates or database restoration.
