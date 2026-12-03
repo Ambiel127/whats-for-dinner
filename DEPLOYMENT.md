@@ -120,6 +120,10 @@ APP_IMAGE_TAG=git-<SHA> docker compose -p wfd-preview \
 
 `shared/successful.tsv` 每行 `image<TAB>image-id<TAB>UTC-success-time`，最新在前、版本去重。**前三行是应保留镜像集合，其余行仅为已淘汰成功版本的审计和清理重试队列，不代表仍应保留的镜像**。同 SHA 重试移动到首行，不多占版本数。所有门禁通过后，current 软链和账本分别原子 rename；账本 rename 失败时恢复旧 current。它们不是跨两个文件的原子事务：若在两次 rename 间遭 SIGKILL/断电，管理员需以真实容器 image ID、账本和 current 对照处理后重试，不能只信软链认定版本。
 
+### 中断发布后的账本协调
+
+如果 app 当前运行的是 `whats-for-dinner:git-<SHA>`，但该 tag 不在成功账本中，**不要手工伪造成功行或直接编辑 current/账本**。先安装经过审核的稳定入口，再用当前 main 的完整 SHA 重试发布。`deploy.sh` 只在运行 app 健康、OCI revision 与容器 image ID 一致、资源预检通过且可信 HTTPS `/`=200、`/api/health`=200、匿名 `/api/inventory`=401 时，把该运行版本加入内存候选账本；新版本完成全部门禁后，才一次性持久化新版本、已验证的旧运行版本和原有账本。任一协调检查失败都保持持久账本不变并停止发布。此流程只协调镜像/current/账本，不回退或恢复数据库。
+
 定向清理仅作用于账本登记的 `whats-for-dinner:git-<SHA>` 或已核验 baseline tag；校验 tag/id 格式及当前 image ID。baseline 淘汰时，还仅在 `whats-for-dinner:latest` **仍等于 baseline 的原 ID** 时移除这个遗留别名，绝不覆盖/删除较新的 latest。不使用强制删除、全局 image/system/builder prune、源码删除、卷删除。清理失败只告警，下一次成功后重试。失败候选镜像不计入 3 个成功版本，保留诊断且可能占空间；管理员核对不再引用后才按明确 tag 手动清理。Docker 共享层/cache 和其它手动标签不在“三成功镜像”保证内。
 
 ### 安全查看（不要完整 inspect/config 输出环境变量）
