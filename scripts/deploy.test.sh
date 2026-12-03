@@ -51,11 +51,37 @@ elif cmd == 'docker':
         if 'com.docker.compose.project' in fmt: print('wrong' if mode == 'wrong-project' else 'wfd-preview')
         elif 'com.docker.compose.service' in fmt: print('app' if app else 'caddy')
         elif '.State.Running' in fmt: print('true')
-        elif '.State.Health.Status' in fmt: print(state['health'])
+        elif '.State.Health.Status' in fmt: print('unhealthy' if mode == 'adopt-unhealthy' else state['health'])
         elif 'NetworkSettings' in fmt: print('wfd-preview_wfd')
         elif fmt == '{{.Image}}': print(state['running'])
-        elif '.Id}} ' in fmt:
-            print('caddy-id bind:/protected-snapshot/Caddyfile:/etc/caddy/Caddyfile:false;')
+        elif fmt == '{{.Config.Image}}': print(state.get('running_tag', 'whats-for-dinner:20261201T063244Z-snapshot'))
+        elif fmt.startswith('{{.Id}}'):
+            n = state.get('caddy_checks', 0) + 1
+            state['caddy_checks'] = n; save()
+            cid = 'caddy-id'
+            mounts = [
+                'bind:/protected-snapshot/Caddyfile:/etc/caddy/Caddyfile:false',
+                'volume:/var/lib/docker/volumes/wfd-preview_wfd-caddy-data/_data:/data:true',
+                'volume:/var/lib/docker/volumes/wfd-preview_wfd-caddy-config/_data:/config:true',
+            ]
+            stage = 'prestop' if n == 2 else 'verify' if n == 3 else 'initial'
+            if mode == 'caddy-order-' + stage: mounts.reverse()
+            prefix = 'caddy-identity-' + stage + '-'
+            if mode.startswith(prefix):
+                change = mode.removeprefix(prefix)
+                if change == 'id': cid = 'replacement-caddy-id'
+                elif change == 'type': mounts[0] = mounts[0].replace('bind:', 'volume:', 1)
+                elif change == 'source': mounts[0] = mounts[0].replace('/protected-snapshot/', '/other-snapshot/')
+                elif change == 'destination': mounts[0] = mounts[0].replace(':/etc/caddy/Caddyfile:', ':/etc/caddy/other:')
+                elif change == 'rw': mounts[0] = mounts[0].replace(':false', ':true')
+                elif change == 'missing': mounts.pop()
+                elif change == 'extra': mounts.append('bind:/other:/extra:false')
+                elif change == 'duplicate': mounts.append(mounts[0])
+                elif change == 'inspect-fail': fail()
+                else: raise Exception(change)
+            # Support the old format too, so ordering regressions fail before the fix.
+            if '.RW}};' in fmt: print(cid + ' ' + ';'.join(mounts) + ';')
+            else: print(cid + '\n' + '\n'.join(mounts) + '\n')
         elif '.Mounts' in fmt:
             names = ['wfd-data:/data', 'wfd-backups:/backups'] if app else ['wfd-caddy-data:/data', 'wfd-caddy-config:/config']
             names = ['wfd-preview_' + n for n in names]
@@ -144,7 +170,7 @@ const verifyBackupFile = () => ({ok: mode !== 'backup-integrity'});
         else: raise Exception(action)
     else: raise Exception(args)
 elif cmd == 'curl':
-    if mode == 'tls-fail': sys.exit(60)
+    if mode in ['tls-fail', 'adopt-https-fail']: sys.exit(60)
     print('500' if mode == 'http-fail' else '401' if args[-1].endswith('/api/inventory') else '200', end='')
 else: raise Exception(cmd)
 PY
@@ -199,6 +225,26 @@ for service, size in [('app', 61), ('caddy', 71)]:
 PY
 run_ok "$a"
 pass 'real Docker mount output framing (app 61/Caddy 71 bytes) passes strict checks through publish'
+for stage in prestop verify; do
+  new_case "caddy-order-$stage"; request "$a"; echo "caddy-order-$stage" > "$TEST_ROOT/mode"
+  run_ok "$a"
+  [[ $(readlink "$WFD_DEPLOY_BASE/current") == "$WFD_DEPLOY_BASE/releases/git-$a" ]]
+  grep -q "^whats-for-dinner:git-$a" "$WFD_DEPLOY_BASE/shared/successful.tsv"
+  pass "Caddy mount enumeration reordering at $stage preserves identity and publishes"
+  for change in id type source destination rw missing extra duplicate inspect-fail; do
+    mode=caddy-identity-$stage-$change
+    new_case "$mode"; request "$a"; echo "$mode" > "$TEST_ROOT/mode"
+    run_fail "$a"; unchanged
+    if [[ $stage == prestop ]]; then
+      no_replace
+      grep -q 'Running services changed during build' "$TEST_ROOT/output"
+    else
+      grep -q ' up -d ' "$TEST_ROOT/calls"
+      grep -q 'Caddy identity/mounts changed' "$TEST_ROOT/output"
+    fi
+    pass "$mode rejects without publishing or cleanup"
+  done
+done
 for mode in fetch-fail wrong-object not-ancestor wrong-project wrong-volumes wrong-caddy-volumes missing-volume extra-volume duplicate-volume embedded-blank-volume wrong-destination inspect-mounts-fail caddy-missing-volume caddy-extra-volume caddy-duplicate-volume caddy-embedded-blank-volume caddy-wrong-destination caddy-inspect-mounts-fail build-fail revision-fail backup-fail backup-integrity collision-exhausted; do
   new_case "$mode"; request "$a"; echo "$mode" > "$TEST_ROOT/mode"
   run_fail "$a"; no_replace; unchanged
@@ -251,6 +297,46 @@ assert (r/'base/releases/protected-snapshot').exists()
 assert len(list((r/'base/releases').iterdir())) == 6
 PY
 pass '4 successes retain exactly last 3 application versions; unrelated images and all sources preserved'
+# Reconcile a healthy managed app absent from a pre-existing ledger.
+new_case adoption; request "$b"; run_ok "$b"
+python3 - <<'PY'
+import json, os, pathlib
+r=pathlib.Path(os.environ['TEST_ROOT']); p=r/'docker.json'; s=json.loads(p.read_text())
+old='whats-for-dinner:git-'+'a'*40; running='whats-for-dinner:git-'+'b'*40
+s['running_tag']=running; s['running']='sha256:'+'b'*40+'0'*24
+s['images'][running]={'id':s['running'],'revision':'b'*40}
+s['images'][old]={'id':'sha256:'+'a'*40+'0'*24,'revision':'a'*40}
+ledger=r/'base/shared/successful.tsv'
+ledger.write_text(old+'\t'+'sha256:'+'a'*40+'0'*24+'\t20261201T010000Z\n'+'whats-for-dinner:20261201T063244Z-snapshot\tsha256:c8735878eb9105c0ec8e4a568524b528a70dd6b0e71ca6c3ad2cf57aa987ec97\t20261201T000000Z\n')
+p.write_text(json.dumps(s))
+PY
+cp "$WFD_DEPLOY_BASE/shared/successful.tsv" "$TEST_ROOT/original-ledger"
+request "$c"; run_ok "$c"
+python3 - <<'PY'
+import json, os, pathlib
+r=pathlib.Path(os.environ['TEST_ROOT']); rows=(r/'base/shared/successful.tsv').read_text().splitlines(); tags=[x.split('\t')[0] for x in rows]
+assert tags[:3]==['whats-for-dinner:git-'+'c'*40,'whats-for-dinner:git-'+'b'*40,'whats-for-dinner:git-'+'a'*40], tags
+assert 'whats-for-dinner:20261201T063244Z-snapshot' not in json.loads((r/'docker.json').read_text())['images']
+PY
+pass 'healthy unledgered current SHA is published second; only oldest is cleaned'
+for mode in adopt-unhealthy adopt-revision-fail adopt-image-id-fail adopt-https-fail wrong-volumes; do
+  cp "$TEST_ROOT/original-ledger" "$WFD_DEPLOY_BASE/shared/successful.tsv"
+  request "$c"
+  : > "$TEST_ROOT/calls"
+  python3 - "$mode" <<'PY'
+import json, os, pathlib, sys
+r=pathlib.Path(os.environ['TEST_ROOT']); p=r/'docker.json'; s=json.loads(p.read_text())
+old='whats-for-dinner:git-'+'a'*40; running='whats-for-dinner:git-'+'b'*40
+s['running_tag']=running; s['running']='sha256:'+'b'*40+'0'*24
+s['health']='unhealthy' if sys.argv[1]=='adopt-unhealthy' else 'healthy'
+s['images'][running]={'id':'sha256:'+'f'*64 if sys.argv[1]=='adopt-image-id-fail' else s['running'],'revision':'wrong' if sys.argv[1]=='adopt-revision-fail' else 'b'*40}
+p.write_text(json.dumps(s)); (r/'mode').write_text(sys.argv[1])
+PY
+  run_fail "$c"; no_replace
+  cmp -s "$TEST_ROOT/original-ledger" "$WFD_DEPLOY_BASE/shared/successful.tsv"
+  pass "$mode refuses adoption and preserves persisted ledger"
+done
+echo normal > "$TEST_ROOT/mode"
 request "$d"; run_ok "$d"
 [[ $(grep -c "^whats-for-dinner:git-$d" "$WFD_DEPLOY_BASE/shared/successful.tsv") == 1 ]]
 pass 'repeat SHA reuses verified image without duplicate ledger rows'

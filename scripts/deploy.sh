@@ -54,6 +54,15 @@ fresh_main() {
 inspect() { docker inspect --format "$1" "$2"; }
 health() { inspect '{{.State.Health.Status}}' "$app"; }
 image_id() { docker image inspect --format '{{.Id}}' "$1"; }
+verify_public() {
+  local endpoint expected code
+  for endpoint in / /api/health /api/inventory; do
+    expected=200
+    [[ $endpoint != /api/inventory ]] || expected=401
+    code=$(curl --proto '=https' --tlsv1.2 --silent --show-error --output /dev/null --write-out '%{http_code}' --connect-timeout 10 --max-time 30 "$public$endpoint")
+    [[ $code == "$expected" ]] || return 1
+  done
+}
 check_resources() {
   local container service expected mounts
   for container in "$app" "$caddy"; do
@@ -79,7 +88,12 @@ check_resources() {
   docker network inspect "${project}_wfd" >/dev/null
 }
 caddy_identity() {
-  inspect '{{.Id}} {{range .Mounts}}{{.Type}}:{{.Source}}:{{.Destination}}:{{.RW}};{{end}}' "$caddy"
+  local identity
+  # Docker mount enumeration order is not stable. Keep the ID separate and
+  # compare every complete mount row in a deterministic order, without deduping.
+  identity=$(inspect '{{.Id}}{{"\n"}}{{range .Mounts}}{{.Type}}:{{.Source}}:{{.Destination}}:{{.RW}}{{"\n"}}{{end}}' "$caddy") || return
+  printf '%s\n' "${identity%%$'\n'*}"
+  printf '%s\n' "${identity#*$'\n'}" | LC_ALL=C sort
 }
 valid_version() { [[ $1 == "$baseline" || $1 =~ ^whats-for-dinner:git-[0-9a-f]{40}$ ]]; }
 # State rows: image<TAB>image-id<TAB>UTC-success-time. newest first.
@@ -106,6 +120,17 @@ old_id=$(inspect '{{.Image}}' "$app")
 if [[ -e $shared/successful.tsv || -L $shared/successful.tsv ]]; then
   validate_state
   cp -- "$shared/successful.tsv" "$work/ledger"
+  running_tag=$(inspect '{{.Config.Image}}' "$app")
+  if [[ $running_tag =~ ^whats-for-dinner:git-([0-9a-f]{40})$ ]] && ! awk -F '\t' -v tag="$running_tag" '$1 == tag {found=1} END {exit !found}' "$work/ledger"; then
+    running_sha=${BASH_REMATCH[1]}
+    [[ $(health) == healthy ]] || die 'Unledgered managed app is not healthy; refusing replacement'
+    [[ $(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$running_tag") == "$running_sha" ]] || die 'Unledgered managed app revision mismatch; refusing replacement'
+    [[ $(image_id "$running_tag") == "$old_id" ]] || die 'Unledgered managed app image ID mismatch; refusing replacement'
+    verify_public || die 'Unledgered managed app failed trusted HTTPS verification; refusing replacement'
+    { printf '%s\t%s\t%s\n' "$running_tag" "$old_id" "$(date -u +%Y%m%dT%H%M%SZ)"; cat -- "$work/ledger"; } > "$work/ledger.next"
+    mv -- "$work/ledger.next" "$work/ledger"
+    log "Adopted verified running app into in-memory ledger: $running_tag"
+  fi
 else
   [[ $(health) == healthy && $old_id == "$baseline_id" && $(image_id "$baseline") == "$baseline_id" ]] || die 'First takeover requires verified healthy snapshot baseline'
   printf '%s\t%s\t%s\n' "$baseline" "$baseline_id" "$(date -u +%Y%m%dT%H%M%SZ)" > "$work/ledger"
@@ -188,12 +213,7 @@ phase=verify
 check_resources
 [[ $(caddy_identity) == "$caddy_before" ]] || die 'Caddy identity/mounts changed'
 # No -k, redirects or insecure fallback. Require exact public status codes.
-for endpoint in / /api/health /api/inventory; do
-  expected=200
-  [[ $endpoint != /api/inventory ]] || expected=401
-  code=$(curl --proto '=https' --tlsv1.2 --silent --show-error --output /dev/null --write-out '%{http_code}' --connect-timeout 10 --max-time 30 "$public$endpoint")
-  [[ $code == "$expected" ]] || die "Public HTTPS $endpoint returned $code (expected $expected)"
-done
+verify_public || die 'Public HTTPS verification failed'
 phase=publish
 # Publish the current pointer and ledger only after all gates. Both renames are
 # atomic; if ledger publication fails, restore the old pointer before exiting.
