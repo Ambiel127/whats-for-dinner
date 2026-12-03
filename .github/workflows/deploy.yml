@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  quality-gates:
     runs-on: ubuntu-24.04
     steps:
       # Official actions/checkout v4.2.2 and actions/setup-node v4.4.0.
@@ -33,11 +33,28 @@ jobs:
       - run: npm run build
         env:
           VITE_API_MODE: live
+
+  deployment-protocol-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      # Use the same pinned actions and exact event SHA as the quality gates.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
       - name: Isolated deployment protocol tests
         run: |
           bash -n scripts/deploy.sh scripts/deploy.test.sh
           bash scripts/deploy.test.sh
           docker compose --env-file .env.example config --quiet
+
+  deploy:
+    needs: [quality-gates, deployment-protocol-tests]
+    runs-on: ubuntu-24.04
+    steps:
       - name: Deploy precise SHA via restricted SSH
         shell: bash
         env:
