@@ -87,3 +87,21 @@
 **待办：**
 - v1.0 部署：`docker compose up --build` 到真域名 + 备份恢复演练 + iPhone 真机验收（`spec/frontend/quality-guidelines.md` → Manual Verification 的条目）。
 - 父任务 `implement.md` 的 M4 里程碑状态待随部署完成一并更新。
+
+---
+
+## 2026-12-03 — GitHub Actions → VPS 自动部署验收
+
+**Task:** `.trellis/tasks/12-01-github-auto-deploy`
+
+**完成：**
+- 修复 Docker `.Mounts` 无序输出造成的发布后误报；同时为前次已运行但未入账的健康 SHA 增加严格协调路径：核对 OCI revision、image ID、健康、资源及可信 HTTPS 后只暂存到内存候选账本，新版本所有门禁成功后才持久化。
+- 修复分三组提交并推送：`95eac03`（部署逻辑）、`c448122`（backend spec）、`362357d`（部署记录/说明）。稳定 VPS 入口在 `flock` 内原子安装，root:root 0700，hash 与本地一致。
+- GitHub Actions run `47044586189` 对精确 SHA `362357dda14ffcb2987a5e1f2250d0332efa343e` 全绿。实际顺序为 build → SQLite 一致性备份 → stop/rm 旧 app → start/healthy 新 app → 可信 HTTPS → 成功账本和三版本清理。
+- 接管了经验证但先前未入账的 `76a9d23...`，当前版本及最近 3 个成功版本均保留；更旧 baseline 镜像按定向策略淘汰。Caddy 容器、Caddy snapshot 与四个具名卷未变。
+- 线上 `/` 与 `/api/health` 为 200，匿名 `/api/inventory` 为 401；活动数据库和发布前备份 `integrity_check=ok`、schema 6。库存/消费事件/事件明细表在备份与活动库间全行哈希和数量一致（1/0/0）。
+
+**边界：**
+- 本次没有执行数据库恢复演练；镜像恢复不代表数据库恢复。
+- 更早的 Exit 137 SIGKILL 直接原因仍未确定；不影响后续恢复与新 run 成功证据。
+- Actions 有非阻断提示：部分固定第三方 action 目标 Node 20，而 runner 强制 Node 24；项目 Node 22 检查仍通过，action 升级另行处理。

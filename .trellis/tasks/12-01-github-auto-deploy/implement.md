@@ -3,10 +3,10 @@
 ## 当前阶段与启动门禁
 
 - 状态：`in_progress`；最终摘要后用户明确回复“实施”，已启动任务，批准 Git 拉取、VPS 构建、最近 3 版本、先停删旧 app 再启动新 app。启动审批已满足，无须重复等待或运行 `task.py start`。
-- 已完成本地实现、静态审查与凭据初始化；**首次真实 Actions 已失败，未完成发布验收**。最新证据见 `research/first-run-mount-failure.md`，旧本地验证见 `research/implementation-verification.md`，初始化历史见 `research/remote-initialization.md`。
+- 本地实现、静态审查与凭据初始化已完成。首次真实 Actions 曾因 mount framing 校验失败；后续 TUNA 构建 run 完成容器替换但因 mount 次序误报未入账。经修复、恢复与协调后，真实 Actions `47044586189` 已成功并完成本次发布验收，见 `research/run-47044586189-success.md`。历史阶段证据见 `research/first-run-mount-failure.md`、`research/implementation-verification.md` 与 `research/remote-initialization.md`。
 - 用户 `m05512` 已批准原两组 commit/push（主会话交接）；已推送 `093c9c343321c8d1cceb3f37f188b87e135f7f72` 与 `eb2ad3747471af1bf34871fdfe334e319dc5b84a`。稳定入口已安装，root:root 0700、旧 SHA256 `e398200f9edf439a92ad2732903e20a551481f5f04bcc06611d2d29d565b6b6c`。
 - 首 run https://github.com/Ambiel127/whats-for-dinner/actions/runs/46785379841 ，head `eb2ad3747471af1bf34871fdfe334e319dc5b84a`：npm ci/typecheck/lint/**默认时限 23 文件 289 测试**/build/隔离测试全部通过；受限 SSH 部署在 fetch 的 mount 校验失败，未进入 build/backup/stop/rm/up，独立 HTTPS step skipped。既存 18 vulnerabilities（1 low/14 moderate/2 high/1 critical）不在本任务升级范围。
-- 真实 Docker mount 双 LF 已只读实证；首轮修复先捕获输出再排序，保留严格四卷校验。真实 run `46827901276`（提交 `76a9d23f7236560e455f582fa9b3a22249548e83`）曾用 TUNA Debian 镜像成功构建、备份并替换 app，健康与公网检查通过；最终只因 Docker `.Mounts` 行顺序不同导致 Caddy 身份字符串误报，未发布账本/清理镜像。后续恢复仅针对原 app：锁内 stop 后发现 containerd task 仍运行，向该 task 发送 SIGTERM，随后启动原容器；100 秒观察稳定，HTTPS `/`、`/api/health` 为 200，匿名 `/api/inventory` 为 401，SQLite 与最新备份 `app-20261202T065936Z.db` integrity_check 均为 `ok`，schema 版本 1–6；未更换镜像/容器、未改 Caddy/卷/数据库/env/账本。Exit 137 的更早 SIGKILL 原因仍未知（约 2.5 GiB 可用内存、cgroup `oom_kill=0`、无内核 OOM 记录）。当前健康运行 SHA 为 `76a9d23f7236560e455f582fa9b3a22249548e83`，但 `current`/账本仍为前一成功 `3416d069...` 与 baseline；不得手工补账，修正版稳定入口安装后由下一次当前 main 发布按安全条件仅在内存中接纳该 SHA。修复将完整 mount 行排序再比较，并安全协调本次已运行但未入账的 SHA：仅当健康、OCI revision 与运行 image ID 匹配、资源预检和可信 HTTPS 三项通过后写入内存候选账本；新版本全部成功后才持久化，失败不改旧账本。补齐 image-ID 不匹配与资源预检失败的账本不变测试。TUNA 镜像实测旧官方源 APT 两段约 54m37s，新镜像同类临时阶段约 97s；不可视作整条流水线速度承诺。VPS 临时目录全套测试 **71/71**、Bash 语法通过；测试文件与 `DEPLOYMENT.md` 已传入临时目录，`WFD_TEST_NODE` 使用从 app 容器复制的 Node 二进制，Docker/Git/curl 仍为假命令；临时目录已清理。当前修正和 spec/research 未提交、未推送、未装入稳定入口，未触发新部署。详见 `research/run-46827901276-and-ledger-reconciliation.md`。
+- 真实 Docker mount 双 LF 已只读实证；首轮修复先捕获输出再排序，保留严格四卷校验。真实 run `46827901276`（提交 `76a9d23f7236560e455f582fa9b3a22249548e83`）曾成功构建、备份并替换 app，但因 Docker `.Mounts` 顺序误报而未发布账本。随后原 app 被恢复；100 秒观察健康，可信 HTTPS `/`、`/api/health` 为 200，匿名 `/api/inventory` 为 401，SQLite 与备份完整性为 `ok`、schema 版本 1–6；Exit 137 的 SIGKILL 原因未知。修复完整挂载行确定性比较，并仅在健康、OCI revision/image ID 匹配、资源预检及 HTTPS 验证通过后，把未记账 app 纳入内存候选账本，直到新 app 所有门禁通过才持久化；VPS 临时隔离套件 **71/71**。三组修正提交 `95eac03`、`c448122`、`362357d` 已推送；稳定入口 SHA256=`021adb349338f6047a87aad40646ab6629012864027857d6c374e25bd9fb8d39`。真实 Actions `47044586189` 对 SHA `362357dda14ffcb2987a5e1f2250d0332efa343e` 全部成功：安全协调接纳 `76a9d23...`，build/backup 后 stop/rm/up、health、账本与定向保留均成功。最终 app healthy、HTTPS 状态正确，Caddy 和四卷未变；活动 DB 和发布前一致性备份均完整性 `ok`、schema=6。对备份与活动 DB 的三张业务表逐行排序后比较行数及 SHA256，结果全部一致（inventory_items=1、consumption_events=0、consumption_event_items=0）。完整证据见 `research/run-47044586189-success.md`。
 - 若仓库状态、风险或可见性有未决事项，先修订计划并询问，不启用 workflow/修改线上服务。
 
 ## 0. 只读前置与取证（规划期间可执行）
@@ -98,8 +98,8 @@ Windows 本地不适合的 Linux/Docker 检查移到 Linux runner/VPS 隔离目�
 - [x] 新 key 最小文件权限，authorized_keys 仅追加受限行；known_hosts 使用可信来源核实的主机 key，保留既有 SSH/fail2ban。
 - [x] 设置仓库 `DEPLOY_SSH_KEY` Secret 与四个 Variables，未输出私钥/生产 env；受限 wrapper 拒绝任意命令验证通过。首 Actions 已实际进入 deploy fetch，验证 runner 公网受限 SSH 与 VPS 仓库 fetch 路径。
 - [x] 初始化时建立空 `repo.git` 与受限 wrapper，基线记录见 `research/remote-initialization.md`；首 run 已 fetch，不能再描述为当前无 refs。保留原快照/snapshot 镜像、project/四卷。
-- [x] 稳定 `shared/deploy.sh` 已 root:root 0700；当前生产仍需安装包含挂载排序与未入账 SHA 协调修复的受审版本，安装后须复核 hash，不能把当前 app 恢复误报为稳定脚本升级。
-- [ ] 完成真实发布前备份与副本校验。脚本已实现旧镜像编译后备份模块与同秒冲突有限重试，尚未在生产执行；不能调用镜像中不存在的 scripts/restore.mjs。
+- [x] 稳定 `/opt/whats-for-dinner/shared/deploy.sh` 已在锁内原子安装修正版，权限 `root:root 0700`；安装 hash 与本地 `scripts/deploy.sh` 一致：`021adb349338f6047a87aad40646ab6629012864027857d6c374e25bd9fb8d39`。
+- [x] 真实发布前备份与副本完整性校验成功；部署前运行镜像的备份模块生成一致性 SQLite 备份，发布后只读校验备份与活动 DB 完整性及三张关键业务表行数据一致。未做恢复演练；不能调用镜像中不存在的 scripts/restore.mjs。
 - [x] 保留现有 Caddy 与其绑定的 `20261201T063244Z-snapshot/Caddyfile`；本任务不 reload/recreate 代理、不迁移挂载。生产 env 使用 `shared/env/production.env`，不得误建 shared/.env。
 
 回退点：移除新增密钥行/禁用 workflow 可撤销自动化；不得覆盖原 authorized_keys、`.env`、卷或历史快照。若初始化检验不通过，保持原应用在线，不 push 启用 workflow。
@@ -107,23 +107,23 @@ Windows 本地不适合的 Linux/Docker 检查移到 Linux runner/VPS 隔离目�
 ## 5. 推送并验证真实流水线
 
 - [x] 原两组已 push main，首 run URL/SHA/真实门禁和 fetch 阶段失败已记录于 `research/first-run-mount-failure.md`；未手动部署冒充成功。
-- [ ] 修正版另获新提交批准及稳定入口安装批准后，触发新的精确 SHA 真实 run；远端 build/backup/替换/健康仍待验证。
-- [ ] 定向检查线上 app 镜像 tag/revision 与目标 SHA 一致；停止/删除/启动顺序日志正确。
-- [ ] Caddy 容器 ID/证书卷和数据/备份卷名称与接管前一致；公网只用可信 HTTPS，不 `curl -k` 假验收。
-- [ ] 首页与 `/api/health` 200，未认证库存 401；无凭据写入前端/日志；数据库完整性/关键表计数及迁移版本合理，不被空卷替换。
-- [ ] 记录真实版本数；三版本/失败测试以自动测试覆盖，不为了验收在生产造 4 次停机。
+- [x] 修正版已提交推送；精确 SHA 真实 run `47044586189` 成功，Actions URL 和运行证据见 `research/run-47044586189-success.md`。
+- [x] 线上 app 镜像 tag、OCI revision 和目标 SHA `362357dda14ffcb2987a5e1f2250d0332efa343e` 一致；真实日志顺序为 build/backup → stop/rm/up → healthy → 发布账本/定向清理。
+- [x] Caddy 容器 ID `2cd67cb9...` 及原挂载不变；原 app 数据卷、备份卷及 Caddy 两卷名称/目标不变；Caddy snapshot 保留。
+- [x] 可信 HTTPS `/`、`/api/health` 为 200，匿名库存为 401；活动 DB 与发布前一致性备份 integrity_check 为 `ok`、schema=6。`inventory_items`、`consumption_events`、`consumption_event_items` 全行规范化哈希与行数一致（1/0/0），确认库存与事件历史没有因替换重置。
+- [x] 最近 3 个成功应用镜像版本与当前镜像均在账本前三行；baseline snapshot tag 已在第四行淘汰清理，Caddy source snapshot 保留。四转三、失败保护、并发/过期请求由隔离测试覆盖，不为验收在生产造部署。
 - [x] 同 schema 镜像恢复流程已用隔离假命令测试：baseline 双 `-f` override、固定 image ID、`SCHEMA_COMPATIBLE=yes`、共享锁，以及首次失败后恢复 baseline 再同 SHA 成功。未真实恢复服务或数据库，不替代本节线上验收。
 - [x] 首次失败已报告并只读定位 Docker CLI 末尾双 LF → sort 首空行；保留严格四卷校验，补齐 Linux 45/45 与 spec。app/Caddy ID/镜像/current 与基线不变，无成功账本，无候选 release，未停服务。没有删除卷、降级库或写远端配置。
-- [ ] 修复后的真实新 run/发布仍待批准后执行；不能用隔离通过覆盖真实失败。
+- [x] 修复后的真实 run 已成功；不将此前失败/未入账的 `46827901276` 误记为成功发布。完整 run URL、目标 SHA 和线上证据见 `research/run-47044586189-success.md`。
 
 ## 6. 独立复核与收尾
 
 - [x] 首 run 前曾完成独立 trellis-check 本地审查与定向复核（31/31、当时未发现未解决 P0/P1）；真实首 run 证明该静态结论漏掉 Docker 输出 framing，不能覆盖真实失败，见 `research/implementation-verification.md`。
-- [x] 独立 trellis-check 已复核本次修正与生产恢复：Bash 语法、VPS 隔离套件 **71/71**、可信 HTTPS/401、app/Caddy/四卷、SQLite/备份完整性均通过；发现并记录运行 SHA 与 current/账本漂移、Exit 137 根因未知，不能据此宣称发布验收完成。
+- [x] 独立 trellis-check 已复核修正与恢复；真实发布 run 后再次核验目标 SHA、app 健康、Caddy/四卷、可信 HTTPS/401、数据库/备份完整性及账本保留集合。此前发现的运行 SHA 与账本漂移已由新 run 按受控流程协调；更早 Exit 137 的直接原因仍未知，记录于恢复研究文档。
 - [x] 发布安全 spec 已补充并审查（backend quality 的 SHA-pinned single-instance deployment 契约），未复制整份运维文档。
 - [x] 已记录历史 Windows 默认超时/重跑条件、初始化与旧 M4 WIP 独立审查/脱敏证据；现补齐首 Actions 默认门禁成功及 fetch 失败、本次只读实证/45 项回归与未运行边界，见 `research/first-run-mount-failure.md`、`research/implementation-verification.md`、`research/pre-push-review.md`。
-- [ ] 首 run 质量门禁通过但未发布；本次修正仍须按 commit skill 展示最终文件分组和 Conventional Commit 信息并取得确认后提交/推送，随后管理员安装受审稳定脚本。下一次真实 run 必须明确采用的 SHA、处理未入账运行版本的账本协调结果，不得将 `46827901276` 或当前恢复状态冒充修正版自动发布成功。
-- [ ] 实际上线后补齐运行 URL/SHA、真实保留数量及验收证据，再按工作流记录 journal、归档任务；用户未授权时不自行提交额外无关文件。
+- [x] 用户确认后按三组提交并推送；修正版稳定入口安装与 SHA 核对完成。新的 Actions run 实际采用触发 SHA，并先协调未入账健康版本 `76a9d23...`，不是把旧失败 run 冒充成功。
+- [ ] 更新任务 journal；提交最终部署记录后，按 Trellis 收尾流程归档任务。生产发布已完成；未做数据库恢复演练，该项边界已在运维说明和验收证据中保留。
 
 ## 成功标准映射
 
