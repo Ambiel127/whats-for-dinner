@@ -1,1 +1,15 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file":".trellis/spec/backend/index.md","reason":"后端模块与工具链约束"}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"事务/历史/SQLite WAL与迁移"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"401/409/429统一错误信封"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"安全与库存回归、部署边界"}
+{"file":".trellis/spec/backend/generated-assets.md","reason":"种子与最终镜像运行资产"}
+{"file":".trellis/spec/frontend/index.md","reason":"前端模块及依赖约束"}
+{"file":".trellis/spec/frontend/state-management.md","reason":"URL状态、会话和敏感缓存"}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"查询与mutation生命周期"}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"共享schema及date-only"}
+{"file":".trellis/spec/frontend/component-guidelines.md","reason":"数字输入与可行动反馈"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"UI回归与真机验收边界"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"跨层协议一致性"}
+{"file":".trellis/tasks/12-03-v1-audit-fixes/findings.md","reason":"F01–F22原始台账"}
+{"file":".trellis/tasks/12-03-v1-audit-fixes/research/head-audit-revalidation.md","reason":"后端恢复当前代码证据"}
+{"file":".trellis/tasks/12-03-v1-audit-fixes/research/current-code-audit.md","reason":"前端当前代码证据"}
