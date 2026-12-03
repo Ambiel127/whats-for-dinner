@@ -23,7 +23,8 @@
     "10-14-m2-inventory",
     "10-14-m3-recipes-recommend",
     "10-14-m4-consumption",
-    "12-01-github-auto-deploy"
+    "12-01-github-auto-deploy",
+    "12-03-v1-audit-fixes"
   ],
   "parent": null,
   "relatedFiles": [],
