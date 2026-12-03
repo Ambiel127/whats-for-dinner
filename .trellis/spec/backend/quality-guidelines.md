@@ -218,7 +218,9 @@ operator procedures live in `DEPLOYMENT.md`, not in application services.
 - `scripts/deploy.sh <full-40-character-lowercase-git-sha>`.
 - Restricted SSH entry accepts exactly that SHA, never arbitrary shell commands.
 - Compose app image: `whats-for-dinner:${APP_IMAGE_TAG:-latest}`; automated
-  releases explicitly use `git-<full-sha>` and an OCI revision label.
+  releases explicitly use `git-<full-sha>` and an OCI revision label. Production
+  builds pass `--build-arg DEBIAN_MIRROR=mirrors.tuna.tsinghua.edu.cn` to both
+  Dockerfile stages; keep APT archive signature/hash validation enabled.
 
 ### 3. Contracts
 - Actions gates checks before SSH; fetch/check the requested SHA under `flock`.
@@ -234,10 +236,20 @@ operator procedures live in `DEPLOYMENT.md`, not in application services.
   so Bash removes trailing newlines before an empty row can sort to the front.
   Still compare the exact named-volume/destination rows; do not filter arbitrary
   blank rows, deduplicate, skip validation or create replacement volumes.
-- Register a version only after health/HTTPS checks. Keep the latest three
-  distinct successful app versions, including current and the initial baseline.
-  Only targeted managed image tags may be retired; never auto-delete source
-  snapshots, volumes, unrelated images or the last known-good version on failure.
+- Register a version only after health/HTTPS checks. Before replacing an app,
+  reconcile an unledgered current `whats-for-dinner:git-<SHA>` only when the app
+  is healthy, its OCI revision and image ID match the running container, resource
+  preflight passes, and trusted HTTPS `/` and `/api/health` return 200 while
+  `/api/inventory` returns 401. Add it only to the in-memory candidate ledger;
+  publish it after the new app passes all gates, ahead of older ledger entries.
+  Any failed reconciliation check must stop replacement without changing the
+  persistent ledger. Keep the latest three distinct successful app versions,
+  including current and the initial baseline. Only targeted managed image tags
+  may be retired; never auto-delete source snapshots, volumes, unrelated images
+  or the last known-good version on failure.
+- Docker does not guarantee `.Mounts` enumeration order. Compare normalized,
+  complete mount rows deterministically while preserving duplicate and malformed
+  rows as mismatches; do not rely on the order returned by `docker inspect`.
 - Actions-to-VPS and VPS-to-GitHub use separate dedicated keys with strict host
   verification. Deployment logs must not expose env, private keys or cookies.
 
