@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InventoryApi } from './lib/client';
@@ -95,10 +95,13 @@ describe('登录页', () => {
 
 describe('首页四态', () => {
   it('会话未知时显示检查提示，而不是白屏', async () => {
-    listMock.mockImplementation(() => new Promise(() => {}));
+    const session = vi.spyOn(api.auth, 'session').mockImplementation(
+      () => new Promise(() => {}),
+    );
     renderAt('/');
 
     expect(await screen.findByText('正在检查登录状态…')).toBeInTheDocument();
+    session.mockRestore();
   });
 
   it('空库存显示空态与下一步说明', async () => {
@@ -266,7 +269,7 @@ describe('菜谱详情与扣减确认（mock 种子数据）', () => {
     expect(await screen.findByLabelText('土豆 数量')).toHaveValue(2);
     // 异单位：库存按「瓶」、菜谱按「勺」——不换算，留空，只给参考文案。
     expect(screen.getByLabelText('陈醋 数量')).toHaveValue(null);
-    expect(screen.getByText(/菜谱用量：1 勺/)).toBeInTheDocument();
+    expect(screen.getByText(/菜谱参考：.*1 勺/)).toBeInTheDocument();
 
     // 取消不产生任何扣减。
     await user.click(screen.getByRole('button', { name: '取消，不扣了' }));
@@ -311,6 +314,7 @@ describe('做菜记录与撤销（mock 种子数据）', () => {
     expect(await screen.findByLabelText('番茄 数量')).toHaveValue(2);
     await user.click(screen.getByRole('button', { name: '确认扣减' }));
 
+    await user.click(await screen.findByRole('button', { name: '返回菜谱' }));
     expect(
       await screen.findByText('番茄去蒂切块，鸡蛋打散加少许盐。'),
     ).toBeInTheDocument();
@@ -343,6 +347,32 @@ describe('库存表单：单位随食材联动', () => {
     await user.type(name, '豆腐');
     await user.tab();
     expect(unit).toHaveValue('盒');
+  });
+
+  it('离开后才完成的保存不把用户导航拉回库存列表', async () => {
+    const user = userEvent.setup();
+    await signIn();
+    listMock.mockResolvedValue([]);
+    renderAt('/inventory');
+    await user.click(await screen.findByRole('button', { name: '手动添加' }));
+
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const createInventory = api.inventory.create;
+    const create = vi.spyOn(api.inventory, 'create').mockImplementation(async (input) => {
+      await gate;
+      return createInventory(input);
+    });
+    await user.type(screen.getByLabelText(/商品 \/ 食材名称/), '延迟保存商品');
+    await user.type(screen.getByLabelText('数量（近似）'), '2');
+    await user.type(screen.getByLabelText('单位'), '个');
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole('button', { name: '返回' }));
+    expect(await screen.findByRole('heading', { name: '我的库存' })).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('heading', { name: '我的库存' })).toBeInTheDocument();
   });
 
   it('用户手填/手选过的单位不会被名称补全覆盖', async () => {

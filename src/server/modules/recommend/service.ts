@@ -58,6 +58,15 @@ export function recommend(deps: RecommendDeps, input: RecommendInput): Recommend
     else stockByIngredient.set(item.ingredientId, [item]);
   }
 
+  for (const items of stockByIngredient.values()) {
+    items.sort((a, b) => {
+      if (a.expiryDate === b.expiryDate) return a.id.localeCompare(b.id);
+      if (a.expiryDate === null) return 1;
+      if (b.expiryDate === null) return -1;
+      return a.expiryDate.localeCompare(b.expiryDate);
+    });
+  }
+
   /** 某食材的库存匹配：取最先到期的一件算临期天数。过期也算——不隐藏、不排除。 */
   const matchFor = (ingredientId: string): IngredientMatch => {
     const items = stockByIngredient.get(ingredientId) ?? [];
@@ -139,7 +148,9 @@ export function recommend(deps: RecommendDeps, input: RecommendInput): Recommend
     };
   };
 
-  const results = listRecipeRecords(deps).map(build);
+  const results = listRecipeRecords(deps).map(build).filter((result) =>
+    result.matches.some((match) => manual ? selected.has(match.ingredientId) : match.hasStock),
+  );
 
   // 排序：完整匹配在前；同组内按最先到期天数升序（无到期日的最后）。
   // 「最近做过」不参与排序——标记不隐藏也不重排。
@@ -147,7 +158,7 @@ export function recommend(deps: RecommendDeps, input: RecommendInput): Recommend
   const expiryRank = (item: Recommendation): number => {
     const days: number[] = [];
     for (const match of item.matches) {
-      if (match.hasStock && match.expiringInDays !== null && match.expiringInDays >= 0) {
+      if (match.hasStock && match.expiringInDays !== null) {
         days.push(match.expiringInDays);
       }
     }

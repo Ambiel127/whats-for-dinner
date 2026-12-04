@@ -1,11 +1,46 @@
 # v1.0 对抗性审查问题台账
 
-## 使用约定与证据边界
+## 当前独立复审状态（2026-12-03）
 
-- 本文件记录原始 7 项 P1 / 15 项 P2 与当前 HEAD 的差异；不得把历史行号当作当前行号。原审查为只读隔离审查，281 项绿色测试未覆盖这些缺陷。
-- 编号 F01–F22 固定；已修复项仍须回归，不重复改实现。状态“待核对”不等于已复现。
-- 当前研究已完成，精确锚点和验收见 research/head-audit-revalidation.md 与 research/current-code-audit.md。下表“待核对”保留原建账时状态，不代表当前仍未做静态核对；以这两份报告及下节汇总为准。任务仍 planning，无产品代码修改授权。
-- 后续执行与验证记录写 implement.md；本任务根目录放规划和台账，jsonl 仅指向规范/研究文档，不保存凭据、数据库或真实业务明细。
+最终实施已获批准（主会话m06296），task.json保持 `in_progress`，不归档。本地实现及逐项回归状态如下；“本地通过”依据最终依赖树server269/web111分项目结果及源码检查，不代表combined命令、镜像、浏览器/真机或线上验收通过。最后补齐数量输入和单位核对按钮的44px触控高度，定向16项及两文件lint通过；全量结果是该小补丁之前的证据。完整命令见 implement.md 最后验证记录及 research/dependency-audit.md。
+
+| 编号 | 当前状态与行为 | 实现与定向回归证据 |
+| --- | --- | --- |
+| F01 | 已修，本地通过；匹配路由鉴权、API catch-all受保护 | `src/server/http/auth-plugin.ts:51`；`src/server/modules/auth/security.test.ts:86` |
+| F02 | 原修复保留；忽略规则/种子构建通过，干净最终镜像待验 | `.dockerignore:14`；`src/server/db/restore.test.ts:81`；build含372条种子 |
+| F03 | 已修，本地通过；撤销先验整笔单位/存在性，无部分写入 | `src/server/modules/consumption/service.ts:142`；`src/web/lib/mock-consumption.test.ts:189`；service/HTTP撤销测试 |
+| F04 | 已修，本地通过；任意非空目标默认拒绝、别名/侧文件保护 | `src/server/db/restore.ts:54`；`src/server/db/restore.test.ts:259` |
+| F05 | 已修，本地通过；旧目标先保全含已提交WAL的一致性快照 | `src/server/db/restore.ts:80`；`src/server/db/restore.test.ts:279` |
+| F06 | 已修，本地通过；失败退出锁定并可重试，取消读/清缓存 | `src/web/hooks/useSession.tsx:135`；`src/web/hooks/session-boundary.test.tsx:77` |
+| F07 | launcher/runtime交付代码和文件回归通过；镜像node用户恢复待验 | `Dockerfile:54`；`src/server/db/restore.test.ts:81`；`scripts/restore.mjs:3` |
+| F08 | 已修，本地通过；有界10次/600000ms失败队列及429 | `src/server/modules/auth/service.ts:62`；`src/server/modules/auth/security.test.ts:52` |
+| F09 | 已修，本地通过；规范化精确名/明确别名，无包含层 | `src/server/modules/ingredients/resolver.ts:62`；`src/server/modules/ingredients/resolver.test.ts:57` |
+| F10 | 已修，本地通过；CalendarDate严格写入，IsoDate兼容旧读取 | `src/shared/schemas.ts:20`；`src/server/modules/inventory/inventory.test.ts:485`非法日历create/update回归 |
+| F11 | 已修，本地通过；真实到期升序含负天数，null最后 | `src/server/modules/recommend/service.ts:161`；`src/server/modules/recommend/service.test.ts:272` |
+| F12 | 零命中过滤已修，本地通过；旧数量阈值已废弃，不恢复 | `src/server/modules/recommend/service.ts:151`；`src/server/modules/recommend/service.test.ts:159`；RecommendScreen分区回归 |
+| F13 | 已修，本地通过；不因reconnect/focus或暂停retry后台续期 | `src/web/App.tsx:35`；`src/web/hooks/useSession.test.tsx:101`；`src/web/App.test.ts:30` |
+| F14 | 已修，本地通过；同单位需求合并、唯一批次行 | `src/web/screens/consume/consume-utils.ts:6`；`src/web/screens/consume/consume-utils.test.ts:14` |
+| F15 | 已修，本地通过；按到期分配、缺口和实扣反馈 | `src/web/screens/consume/ConsumeConfirmScreen.tsx:143`结果面板；`src/web/screens/consume/ConsumeConfirmScreen.test.tsx:225` |
+| F16 | 已修，本地通过；清空=null，非法/超量阻止，不静默截断输入 | `src/web/components/QuantityStepper.tsx:64`；`src/web/screens/consume/ConsumeConfirmScreen.test.tsx:164` |
+| F17 | 已修，本地通过；本次新鲜读取初始化，最新事实与数量草稿分离 | `src/web/screens/consume/ConsumeConfirmScreen.tsx:50`；`src/web/screens/consume/ConsumeConfirmScreen.test.tsx:201` |
+| F18 | 已修，本地通过；初查失败error及显式retry | `src/web/hooks/useSession.tsx:63`；`src/web/hooks/useSession.test.tsx:124` |
+| F19 | 已修，本地通过；离页迟到无导航，代际屏障阻旧会话副作用 | `src/web/screens/inventory/InventoryFormScreen.tsx:158`；`src/web/screens/consume/ConsumeConfirmScreen.test.tsx:241`；session-boundary旧mutation回归 |
+| F20 | 已修，本地通过；mode/ingredientIds进入URL，返回保留选择 | `src/web/screens/recommend/RecommendScreen.tsx:28`；`src/web/screens/recommend/RecommendScreen.test.tsx`详情返回回归 |
+| F21 | 已修，本地通过；mock保存原名，按当前词表重解析 | `src/web/lib/mock.ts:123`；`src/web/lib/mock-business.test.ts:4` |
+| F22 | 已修，本地通过；共享schema/迁移/FK/CHECK校验，副本升级1–6 | `src/server/db/validate.ts:91`；`src/server/db/restore.test.ts:137`及历史版本矩阵 |
+
+## 补充风险与未关闭门禁
+
+- 静态缓存已修，本地临时目录7项回归通过：`src/server/static.ts:24`、`src/server/static.test.ts:40`。实际哈希资产200/304可immutable，入口/manifest/SW/fallback等no-cache，API不返回SPA。
+- 依赖最小同major固定升级及lock已同步；React/ReactDOM保留19.3.0。生产告警4→2（剩2 moderate），全部18→4（剩4 moderate），见 research/dependency-audit.md。glob/minimatch父范围不允许安全major，需另行批准方案；生产告警未豁免。
+- typecheck/lint/build通过；server15文件269项、web16文件111项分别通过。combined命令worker退出3765269347未通过，60秒超时尝试也不算通过。
+- 普通npm ci因缺MSVC C++ workload失败；ignore-scripts和现存binding测试不能代替clean install。本机Node22.22.1低于jsdom等四包22.22.2最低补丁，支持环境待验证。
+- Docker engine不可用：F02/F07最终镜像/隔离卷/node用户执行未验；compose config仅静态配置。浏览器、iPhone/Android和本次HTTPS未验。旧部署证据不代替本轮改动验收。
+- 历史事件/错误映射不自动修复。依赖阶段已联网审计并最小升级，详见审计报告；最后独立复审未再次联网或改依赖。整个实施未修改workflow/deploy.sh、真实数据或暂存区，无commit/push/deploy。
+
+## 原始台账（历史记录，不作为当前状态）
+
+以下保留原始7项P1/15项P2的描述和旧锚点。“待核对”“当前仍未复制”“待审批”等仅反映规划建账时点，当前以本文件上表及最终依赖记录为准。
 
 ## 原 P1
 

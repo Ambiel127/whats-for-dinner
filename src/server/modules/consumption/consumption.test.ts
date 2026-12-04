@@ -694,6 +694,8 @@ describe('consumption', () => {
         },
       );
       const recipeId = record.id;
+      const tomatoIngredientId = (db.prepare('SELECT ingredient_id FROM inventory_items WHERE id = ?').get(tomato.id) as { ingredient_id: string }).ingredient_id;
+      const eggIngredientId = (db.prepare('SELECT ingredient_id FROM inventory_items WHERE id = ?').get(egg.id) as { ingredient_id: string }).ingredient_id;
 
       // 建一个能匹配到该菜谱的库存组合（full match）
       const recommend = (ids: string[]) =>
@@ -714,7 +716,7 @@ describe('consumption', () => {
         return list.find((r) => r.recipe.id === recipeId)?.recentlyCooked ?? null;
       };
 
-      expect(await findRecently([tomato.id, egg.id])).toBeNull();
+      expect(await findRecently([tomatoIngredientId, eggIngredientId])).toBeNull();
 
       await app.inject({
         method: 'POST',
@@ -732,7 +734,7 @@ describe('consumption', () => {
         },
       });
 
-      const after = await findRecently([tomato.id, egg.id]);
+      const after = await findRecently([tomatoIngredientId, eggIngredientId]);
       expect(after?.expiresAt).toBe('2026-10-30T00:00:00.000Z'); // now(10-16) + 14 天
 
       // 撤销 → 标记消失
@@ -749,7 +751,7 @@ describe('consumption', () => {
         headers: { cookie },
       });
       expect(undoRes.statusCode).toBe(201);
-      expect(await findRecently([tomato.id, egg.id])).toBeNull();
+      expect(await findRecently([tomatoIngredientId, eggIngredientId])).toBeNull();
     });
   });
 });
@@ -779,3 +781,27 @@ function idSeq() {
   let n = 0;
   return () => `id-${++n}`;
 }
+
+it('跨单位多行撤销返回409且库存、历史和最近做过均不改变', async () => {
+  const { app, db, cookie } = await makeServer();
+  const first = await seedInventory(app, cookie, '番茄', 3, '个');
+  const second = await seedInventory(app, cookie, '鸡蛋', 4, '个');
+  const confirmed = await app.inject({
+    method: 'POST', url: '/api/consumption', headers: { cookie },
+    payload: {
+      idempotencyKey: randomUUID(), recipeId: null, recipeSource: null, recipeTitle: '测试',
+      items: [
+        { inventoryItemId: first.id, quantity: 1, unit: '个' },
+        { inventoryItemId: second.id, quantity: 2, unit: '个' },
+      ],
+    },
+  });
+  expect(confirmed.statusCode).toBe(201);
+  const event = ConsumptionEventSchema.parse(confirmed.json());
+  expect((await app.inject({ method: 'PATCH', url: `/api/inventory/${second.id}`, headers: { cookie }, payload: { unit: '盒' } })).statusCode).toBe(200);
+  const before = db.serialize();
+  const rejected = await app.inject({ method: 'POST', url: `/api/consumption/${event.id}/undo`, headers: { cookie } });
+  expect(rejected.statusCode).toBe(409);
+  expect(ApiErrorSchema.parse(rejected.json()).error.code).toBe('conflict');
+  expect(db.serialize().equals(before)).toBe(true);
+});

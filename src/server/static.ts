@@ -16,14 +16,30 @@ export async function registerStatic(
 ): Promise<void> {
   const distDir = webDistDir !== null && existsSync(webDistDir) ? webDistDir : null;
 
+  app.addHook('onSend', async (request, reply, payload) => {
+    const path = request.url.split('?')[0] ?? '/';
+    if (distDir === null || path === '/api' || path.startsWith('/api/')) return payload;
+
+    const contentType = String(reply.getHeader('content-type') ?? '');
+    const hashedAsset = /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/i.test(path);
+    const isSuccessfulFile = reply.statusCode === 200 || reply.statusCode === 304;
+
+    if (hashedAsset && isSuccessfulFile && !contentType.startsWith('text/html')) {
+      reply.header('cache-control', 'public, max-age=31536000, immutable');
+    } else {
+      reply.header('cache-control', 'no-cache');
+    }
+    return payload;
+  });
+
   if (distDir !== null) {
     await app.register(fastifyStatic, {
       root: distDir,
       prefix: '/',
       wildcard: false,
-      // 前端产物文件名带内容哈希，可以长期缓存；index.html 交给下面的回退逻辑。
-      maxAge: '1y',
-      immutable: true,
+      // 缓存头由下方 onSend 按真实响应文件名逐个判定。
+      maxAge: 0,
+      immutable: false,
       index: false,
     });
     app.log.info({ webDistDir: distDir }, 'static hosting enabled');
@@ -35,7 +51,7 @@ export async function registerStatic(
   // 一个拼错的 `/api/*` 会落到 Fastify 默认 404 形状，而不是错误信封。
   app.setNotFoundHandler((req, reply) => {
     const path = req.url.split('?')[0] ?? '/';
-    if (distDir === null || req.method !== 'GET' || path.startsWith('/api/')) {
+    if (distDir === null || req.method !== 'GET' || path === '/api' || path.startsWith('/api/')) {
       return reply.status(404).send({
         error: { code: 'not_found', message: '找不到这条记录' },
       });

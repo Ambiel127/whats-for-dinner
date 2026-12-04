@@ -156,13 +156,13 @@ describe('手动多选：full = 命中全部所选主食材', () => {
     expect(byTitle(res, '重复的神秘食材').missingIngredientNames).toEqual(['神秘食材']);
   });
 
-  it('没有选任何主食材时，所有菜谱都是 full（没有缺失项）', async () => {
+  it('没有选主食材时结果为空', async () => {
     const { deps } = await setup();
     recipe(deps, '随便一道菜', ['西红柿', '鸡蛋']);
 
     const res = recommend.recommend(deps, { mode: 'manual', ingredientIds: [] });
 
-    expect(byTitle(res, '随便一道菜').matchKind).toBe('full');
+    expect(res.results).toEqual([]);
   });
 });
 
@@ -181,15 +181,13 @@ describe('到期日优先：full = 菜谱需要的食材全部有库存', () => 
     expect(byTitle(res, '西红柿豆腐汤').missingIngredientNames).toEqual(['豆腐']);
   });
 
-  it('库存为空时全部 partial，且不崩溃（empty 态）', async () => {
+  it('库存为空时无结果', async () => {
     const { deps } = await setup();
     recipe(deps, '西红柿炒鸡蛋', ['西红柿', '鸡蛋']);
 
     const res = recommend.recommend(deps, { mode: 'expiring', ingredientIds: [] });
 
-    expect(res.results).toHaveLength(1);
-    expect(byTitle(res, '西红柿炒鸡蛋').matchKind).toBe('partial');
-    expect(res.partial).toBe(true);
+    expect(res).toEqual({ results: [], partial: false });
   });
 
   it('完全没有菜谱时返回空结果而不是崩溃', async () => {
@@ -271,7 +269,7 @@ describe('过期库存：不隐藏、不排除、只标记', () => {
     expect(match?.expiringInDays).toBe(-13);
   });
 
-  it('过期项排在未过期项之后（expiringInDays 为负，不参与「最先到期」的升序）', async () => {
+  it('过期项按真实日期排在未来日期之前', async () => {
     const { deps } = await setup();
     stock(deps, '西红柿', '2026-10-01'); // 已过期
     stock(deps, '鸡蛋', '2026-10-20'); // 6 天后
@@ -280,9 +278,7 @@ describe('过期库存：不隐藏、不排除、只标记', () => {
 
     const res = recommend.recommend(deps, { mode: 'expiring', ingredientIds: [] });
 
-    // 过期的 expiringInDays < 0，被 expiryRank 排除在「最先到期」之外，
-    // 因此排在没有到期压力的菜谱后面——但它仍在结果里。
-    expect(titles(res)).toEqual(['用鸡蛋', '用西红柿']);
+    expect(titles(res)).toEqual(['用西红柿', '用鸡蛋']);
   });
 });
 
@@ -346,8 +342,7 @@ describe('库存件不合并：inventoryItemIds 保留具体批次', () => {
 
     const res = recommend.recommend(deps, { mode: 'expiring', ingredientIds: [] });
 
-    expect(byTitle(res, '用西红柿').matchKind).toBe('partial');
-    expect(byTitle(res, '用西红柿').matches[0]?.hasStock).toBe(false);
+    expect(res.results).toEqual([]);
   });
 });
 
@@ -436,7 +431,7 @@ describe('响应形状', () => {
     stock(deps, '西红柿');
     stock(deps, '鸡蛋');
     recipe(deps, '全有', ['西红柿']);
-    recipe(deps, '缺一样', ['豆腐']);
+    recipe(deps, '缺一样', ['西红柿', '豆腐']);
 
     const res = recommend.recommend(deps, { mode: 'expiring', ingredientIds: [] });
 
@@ -455,6 +450,7 @@ describe('响应形状', () => {
 
   it('DTO 里的原料用量原样带出，不做单位换算', async () => {
     const { deps } = await setup();
+    stock(deps, '西红柿');
     writeRecipe(deps, {
       title: '带用量的菜',
       provider: 'manual',
@@ -489,9 +485,6 @@ describe('推荐只读当前库存，不重放历史事件', () => {
     // 手动归零：直接 UPDATE，不产生事件（design.md §4.1 不变量 1）。
     db.prepare('UPDATE inventory_items SET quantity = 0 WHERE id = ?').run(item.id);
 
-    expect(
-      byTitle(recommend.recommend(deps, { mode: 'expiring', ingredientIds: [] }), '用西红柿')
-        .matchKind,
-    ).toBe('partial');
+    expect(recommend.recommend(deps, { mode: 'expiring', ingredientIds: [] }).results).toEqual([]);
   });
 });

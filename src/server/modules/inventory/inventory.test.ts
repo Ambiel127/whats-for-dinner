@@ -470,3 +470,36 @@ describe('DELETE /api/inventory/:id', () => {
     expect(res.statusCode).toBe(404);
   });
 });
+
+it('writes reject impossible calendar dates without changes; legacy reads stay compatible', async () => {
+  ctx = createTestContext();
+  const { app, db } = await ctx.build();
+  const cookie = await loginCookie(app);
+  const headers = { cookie };
+  const businessState = () => JSON.stringify({
+    ingredients: db.prepare('SELECT * FROM ingredients ORDER BY id').all(),
+    aliases: db.prepare('SELECT * FROM ingredient_aliases ORDER BY alias').all(),
+    inventory: db.prepare('SELECT * FROM inventory_items ORDER BY id').all(),
+  });
+  const before = businessState();
+  for (const date of ['2026-02-31', '1900-02-29', '2026-13-01', '0000-01-01']) {
+    const res = await app.inject({ method: 'POST', url: '/api/inventory', headers,
+      payload: { displayName: '日期测试', quantity: 1, unit: '个', expiryDate: date } });
+    expect(res.statusCode).toBe(400);
+    expect(businessState()).toBe(before);
+  }
+  const created = await app.inject({ method: 'POST', url: '/api/inventory', headers,
+    payload: { displayName: '日期测试', quantity: 1, unit: '个', productionDate: '2000-02-29', expiryDate: '2024-02-29' } });
+  expect(created.statusCode).toBe(201);
+  const id = created.json<{ id: string }>().id;
+  const saved = businessState();
+  const invalid = await app.inject({ method: 'PATCH', url: `/api/inventory/${id}`, headers, payload: { expiryDate: '2026-02-29' } });
+  expect(invalid.statusCode).toBe(400);
+  expect(businessState()).toBe(saved);
+  db.prepare('UPDATE inventory_items SET expiry_date = ? WHERE id = ?').run('2026-02-31', id);
+  const read = await app.inject({ method: 'GET', url: '/api/inventory', headers });
+  expect(read.statusCode).toBe(200);
+  expect(read.json()).toMatchObject({ items: [{ expiryDate: '2026-02-31' }] });
+  const clear = await app.inject({ method: 'PATCH', url: `/api/inventory/${id}`, headers, payload: { expiryDate: null } });
+  expect(clear.statusCode).toBe(200);
+});

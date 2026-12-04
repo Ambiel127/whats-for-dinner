@@ -1,5 +1,6 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useNavigate } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as LibModule from '../../lib';
 import { createMockApi } from '../../lib/mock';
@@ -11,8 +12,14 @@ vi.mock('../../lib', async (importOriginal) => {
 });
 
 const { api, ApiRequestError } = await import('../../lib');
-const { createTestQueryClient, renderFullApp } = await import('../../test-utils');
+const { createTestQueryClient, renderFullApp, TestProviders } = await import('../../test-utils');
+const { AppRoutes } = await import('../../App');
 let fresh: ReturnType<typeof createMockApi>;
+
+function SwitchRecipeAction() {
+  const navigate = useNavigate();
+  return <button type="button" onClick={() => void navigate('/recipes/recipe-tomato-egg/consume')}>切换菜谱</button>;
+}
 
 beforeEach(async () => {
   fresh = createMockApi();
@@ -59,6 +66,7 @@ describe('确认意图键', () => {
     expect(uuid).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole('button', { name: '确认扣减' }));
+    await user.click(await screen.findByRole('button', { name: '返回菜谱' }));
     expect(await screen.findByText('土豆去皮切丝，清水浸泡去淀粉。')).toBeInTheDocument();
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(confirm.mock.calls[0]?.[0].idempotencyKey).toBe(keyA);
@@ -75,6 +83,7 @@ describe('确认意图键', () => {
     await user.click(screen.getByRole('button', { name: '确认扣减' }));
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(3));
     expect(confirm.mock.calls[2]?.[0].idempotencyKey).toBe(keyB);
+    await user.click(await screen.findByRole('button', { name: '返回菜谱' }));
     expect(await screen.findByText('土豆去皮切丝，清水浸泡去淀粉。')).toBeInTheDocument();
     expect(await fresh.consumption.history()).toHaveLength(baseline.length + 2);
   });
@@ -118,6 +127,7 @@ describe('确认意图键', () => {
     expect(await screen.findByLabelText('土豆 数量')).toHaveValue(2);
     await user.click(screen.getByRole('button', { name: '减少 土豆 数量' }));
     await user.click(screen.getByRole('button', { name: '确认扣减' }));
+    await user.click(await screen.findByRole('button', { name: '返回菜谱' }));
     expect(await screen.findByText('土豆去皮切丝，清水浸泡去淀粉。')).toBeInTheDocument();
     expect(uuid).toHaveBeenCalledTimes(2);
     expect(confirm.mock.calls[2]?.[0].idempotencyKey).not.toBe(confirm.mock.calls[0]?.[0].idempotencyKey);
@@ -134,5 +144,114 @@ describe('确认意图键', () => {
     expect(await screen.findByLabelText('土豆 数量')).toHaveValue(2);
     expect(uuid).toHaveBeenCalledTimes(2);
     expect(uuid.mock.results[0]?.value).not.toBe(uuid.mock.results[1]?.value);
+  });
+});
+
+
+describe('确认页实时库存与输入契约', () => {
+  it('动态路由切换菜谱时重置库存草稿与确认意图', async () => {
+    const user = userEvent.setup();
+    render(
+      <TestProviders client={createTestQueryClient()} initialPath="/recipes/recipe-pepper-potato/consume">
+        <><AppRoutes /><SwitchRecipeAction /></>
+      </TestProviders>,
+    );
+    expect(await screen.findByLabelText('土豆 数量')).toHaveValue(2);
+    await user.click(screen.getByRole('button', { name: '切换菜谱' }));
+    expect(await screen.findByLabelText('番茄 数量')).toHaveValue(2);
+    expect(screen.queryByLabelText('土豆 数量')).not.toBeInTheDocument();
+  });
+  it('清空跳过，负数/超限明确阻止；显示数量与请求一致', async () => {
+    const user = userEvent.setup();
+    const pepper = await fresh.inventory.create({ displayName: '青椒', ingredientId: 'ing-green-pepper', quantity: 1, unit: '个', expiryDate: null });
+    const confirm = vi.spyOn(api.consumption, 'confirm');
+    render(renderFullApp(createTestQueryClient(), '/recipes/recipe-pepper-potato/consume'));
+    const potato = await screen.findByLabelText('土豆 数量');
+    for (const value of ['99', '-1']) {
+      fireEvent.change(potato, { target: { value } });
+      expect(potato).toHaveValue(Number(value));
+      expect(potato).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByRole('button', { name: '确认扣减' })).toBeDisabled();
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+    }
+    fireEvent.change(potato, { target: { value: '' } });
+    expect(potato).toHaveValue(null);
+    fireEvent.change(screen.getByLabelText('青椒 数量'), { target: { value: '0.5' } });
+    await user.click(screen.getByRole('button', { name: '确认扣减' }));
+    await screen.findByText('已记录实际扣减');
+    expect(confirm.mock.calls[0]?.[0].items).toEqual([{ inventoryItemId: pepper.id, quantity: 0.5, unit: '个' }]);
+  });
+
+  it('单位确认后刷新不让旧的扣减分配覆盖用户草稿', async () => {
+    const user = userEvent.setup();
+    render(renderFullApp(createTestQueryClient(), '/recipes/recipe-pepper-potato/consume'));
+    await screen.findByLabelText('土豆 数量');
+    fireEvent.change(screen.getByLabelText('土豆 数量'), { target: { value: '0.5' } });
+    await fresh.inventory.update('inv-potato', { quantity: 3, unit: '盒' });
+    await user.click(screen.getByRole('button', { name: '刷新库存' }));
+    await screen.findByText(/库存 3 盒/);
+    await user.click(screen.getByRole('button', { name: '按当前单位核对（清空原数量）' }));
+    fireEvent.change(screen.getByLabelText('土豆 数量'), { target: { value: '1' } });
+    await user.click(screen.getByRole('button', { name: '刷新库存' }));
+    await screen.findByText(/库存 3 盒/);
+    expect(screen.getByLabelText('土豆 数量')).toHaveValue(1);
+    expect(screen.getByRole('button', { name: '确认扣减' })).toBeEnabled();
+  });
+
+  it('等待本次库存读取初始化，而非缓存预填；刷新保留数量但更新单位和现量', async () => {
+    const user = userEvent.setup();
+    const stale = await fresh.inventory.list();
+    const client = createTestQueryClient();
+    client.setQueryData(['inventory'], stale);
+    await fresh.inventory.update('inv-potato', { quantity: 1 });
+    render(renderFullApp(client, '/recipes/recipe-pepper-potato/consume'));
+    expect(await screen.findByLabelText('土豆 数量')).toHaveValue(1);
+    fireEvent.change(screen.getByLabelText('土豆 数量'), { target: { value: '0.5' } });
+    await fresh.inventory.update('inv-potato', { quantity: 3, unit: '盒' });
+    await user.click(screen.getByRole('button', { name: '刷新库存' }));
+    await screen.findByText(/库存 3 盒/);
+    expect(screen.getByLabelText('土豆 数量')).toHaveValue(0.5);
+    expect(screen.getByRole('button', { name: '确认扣减' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: '按当前单位核对（清空原数量）' }));
+    expect(screen.getByLabelText('土豆 数量')).toHaveValue(null);
+    const row = screen.getByLabelText('土豆 数量').closest('li');
+    if (!row) throw new Error('missing row');
+    const { within } = await import('@testing-library/react');
+    await user.click(within(row).getByRole('button', { name: '用完' }));
+    expect(screen.getByLabelText('土豆 数量')).toHaveValue(3);
+    expect(screen.getByRole('button', { name: '确认扣减' })).toBeEnabled();
+  });
+
+  it('并发少扣/零行反馈实际量，不自动离开结果页', async () => {
+    const user = userEvent.setup();
+    await fresh.inventory.create({ displayName: '青椒', ingredientId: 'ing-green-pepper', quantity: 2, unit: '个', expiryDate: null });
+    vi.spyOn(api.consumption, 'confirm').mockImplementation(async (input) => {
+      await fresh.inventory.update('inv-potato', { quantity: 1 });
+      const pepper = (await fresh.inventory.list()).find((item) => item.ingredientId === 'ing-green-pepper');
+      if (pepper) await fresh.inventory.update(pepper.id, { quantity: 1 });
+      return fresh.consumption.confirm(input);
+    });
+    render(renderFullApp(createTestQueryClient(), '/recipes/recipe-pepper-potato/consume'));
+    await user.click(await screen.findByRole('button', { name: '确认扣减' }));
+    expect(await screen.findByText(/土豆：请求 2 个，实际扣减 1 个/)).toHaveTextContent('少扣或未扣');
+    expect(screen.getByText(/青椒：请求 2 个，实际扣减 1 个/)).toHaveTextContent('少扣或未扣');
+    expect(screen.getByRole('heading', { name: '扣减结果' })).toBeInTheDocument();
+  });
+
+  it('离页后的成功只刷新缓存，不抢导航或展示旧结果', async () => {
+    const user = userEvent.setup();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(api.consumption, 'confirm').mockImplementation(async (input) => { await gate; return fresh.consumption.confirm(input); });
+    const client = createTestQueryClient();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    render(renderFullApp(client, '/recipes/recipe-pepper-potato/consume'));
+    await user.click(await screen.findByRole('button', { name: '确认扣减' }));
+    await user.click(screen.getByRole('link', { name: /库存/ }));
+    await screen.findByRole('heading', { name: '我的库存' });
+    release();
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['consumption'] }));
+    expect(screen.getByRole('heading', { name: '我的库存' })).toBeInTheDocument();
+    expect(screen.queryByText('已记录实际扣减')).not.toBeInTheDocument();
   });
 });

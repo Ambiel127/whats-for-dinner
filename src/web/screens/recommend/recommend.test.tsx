@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as LibModule from '../../lib';
@@ -59,9 +59,7 @@ describe('推荐页 · 选主食材', () => {
 
     // 含番茄的菜谱成为完整匹配，卡片可见。
     expect(await screen.findByRole('button', { name: /番茄炒蛋/ })).toBeInTheDocument();
-    // 不含番茄的菜谱退为部分匹配，且必须点名缺什么（不能只给个数量）。
-    const broccoli = await screen.findByRole('button', { name: /蒜蓉西兰花/ });
-    expect(within(broccoli).getByText('还缺：番茄')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /蒜蓉西兰花/ })).not.toBeInTheDocument();
   });
 
   it('清空选择后回到引导空态', async () => {

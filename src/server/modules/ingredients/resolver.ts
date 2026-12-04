@@ -17,8 +17,6 @@ import * as repo from './repository.js';
  * - 第 0 级：归一化（全角→半角、折叠空白、trim）。
  * - 第 1 级：规范名精确相等（先原始名，再归一化比较）。
  * - 第 2 级：`ingredient_aliases` 精确相等（`番茄` → `西红柿`）。
- * - 第 3 级：双向包含，取最长匹配（`大西红柿` ⊃ `西红柿`；`小白菜` 同时含
- *   `白菜` 与 `小白菜`，取 `小白菜`）。
  *
  * 不做相似度：`白菜`/`小白菜`/`娃娃菜` 是三种不同的菜，相似度算法会混淆，
  * 然后推荐出用户冰箱里没有的菜。静默的错误匹配比「缺少食材」这个诚实答案糟糕。
@@ -29,26 +27,18 @@ export type IngredientResolver = {
   resolve(rawName: string): Ingredient | null;
 };
 
-type Indexed = { ingredient: Ingredient; normalized: string };
 
 export function createIngredientResolver(db: Db): IngredientResolver {
   const all = repo.listIngredients(db);
 
   const byRawName = new Map<string, Ingredient>();
   const byNormalizedName = new Map<string, Ingredient>();
-  const indexed: Indexed[] = [];
 
   for (const ingredient of all) {
     byRawName.set(ingredient.name, ingredient);
     const normalized = normalizeIngredientName(ingredient.name);
     if (!byNormalizedName.has(normalized)) byNormalizedName.set(normalized, ingredient);
-    indexed.push({ ingredient, normalized });
   }
-
-  // 第 3 级按长度降序，首个命中即最长匹配；同长按名字排序，保证结果稳定。
-  indexed.sort(
-    (a, b) => b.normalized.length - a.normalized.length || a.normalized.localeCompare(b.normalized),
-  );
 
   const byAlias = new Map<string, Ingredient>();
   for (const alias of repo.listAliases(db)) {
@@ -76,12 +66,6 @@ export function createIngredientResolver(db: Db): IngredientResolver {
       const aliasHit = byAlias.get(trimmed) ?? byAlias.get(normalized);
       if (aliasHit) return aliasHit;
 
-      // 第 3 级：双向包含，取最长匹配。
-      for (const candidate of indexed) {
-        const name = candidate.normalized;
-        if (name === '' || name === normalized) continue;
-        if (normalized.includes(name) || name.includes(normalized)) return candidate.ingredient;
-      }
       return null;
     },
   };

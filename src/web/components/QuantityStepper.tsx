@@ -16,7 +16,7 @@ export function QuantityStepper({
   disabled = false,
 }: {
   value: number | null;
-  onChange: (value: number) => void;
+  onChange: (value: number | null) => void;
   /** 数量上限（如该件商品的当前库存）；未提供则不限制。 */
   max?: number;
   /** 无障碍名称，需含商品名，如「番茄 数量」。 */
@@ -27,9 +27,8 @@ export function QuantityStepper({
 
   // 「用完」等外部赋值后把输入框对齐到最新值；合法且相等的输入不打扰。
   // setState 在渲染期完成派生，而不是在 effect 里触发级联渲染。
-  const parsed = Number.parseFloat(text);
   const [lastSynced, setLastSynced] = useState(value);
-  if (value !== lastSynced || (value !== null && !Number.isFinite(parsed))) {
+  if (!Object.is(value, lastSynced)) {
     setLastSynced(value);
     setText(value === null ? '' : String(value));
   }
@@ -53,6 +52,7 @@ export function QuantityStepper({
       </button>
 
       <input
+        aria-invalid={value !== null && (!Number.isFinite(value) || value < 0 || (max !== undefined && value > max))}
         type="number"
         inputMode="decimal"
         aria-label={label}
@@ -63,10 +63,9 @@ export function QuantityStepper({
         disabled={disabled}
         onChange={(event) => {
           setText(event.target.value);
-          const parsed = Number.parseFloat(event.target.value);
-          if (Number.isFinite(parsed)) onChange(clamp(parsed));
+          onChange(event.target.value === '' ? null : Number(event.target.value));
         }}
-        className="w-[64px] rounded-control border border-border-strong bg-surface px-1 py-2 text-center text-[15px] font-semibold text-ink"
+        className="min-h-touch w-[64px] rounded-control border border-border-strong bg-surface px-1 py-2 text-center text-[15px] font-semibold text-ink"
       />
 
       <button

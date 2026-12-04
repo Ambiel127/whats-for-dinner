@@ -51,6 +51,7 @@ RUN sed -i "s|deb.debian.org|${DEBIAN_MIRROR}|g" /etc/apt/sources.list.d/debian.
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/scripts/restore.mjs ./scripts/restore.mjs
 
 # 数据与备份目录在同一次构建里创建并归属 node 用户。
 # 具名卷首次挂载时会用镜像里该路径的内容与所有者初始化，因此 node 用户可写。

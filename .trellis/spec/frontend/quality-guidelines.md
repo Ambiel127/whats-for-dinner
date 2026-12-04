@@ -57,7 +57,7 @@ succeeds can still ship type errors.
 
 - **Every screen handles four states**: loading, error, empty, populated.
   Skipping "error" is the most common omission and the one users hit first.
-- **Errors say what to do next.** `连接失败，正在重试` or `保存失败，点此重试` —
+- **Errors say what to do next.** `连接失败，点此重试` or `保存失败，点此重试` —
   never a bare `Error` or a raw error object.
 - **Destructive actions confirm and offer undo.** Deduction confirms first and
   exposes undo afterwards; the undo adds a reversing record rather than hiding

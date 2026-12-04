@@ -14,8 +14,15 @@ import { SessionProvider } from './hooks/useSession';
 export function createTestQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
-      queries: { staleTime: 0, retry: false, refetchInterval: false },
-      mutations: { retry: false },
+      queries: {
+        staleTime: 0,
+        retry: false,
+        networkMode: 'always',
+        refetchInterval: false,
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
+      },
+      mutations: { retry: false, networkMode: 'always' },
     },
   });
 }

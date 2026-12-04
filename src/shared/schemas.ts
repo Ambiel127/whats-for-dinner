@@ -16,6 +16,14 @@ export const IsoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, { error: '日期格式必须为 YYYY-MM-DD' });
 
+/** Strict calendar writes; read DTOs preserve legacy format compatibility. */
+export const CalendarDate = IsoDate.refine((value) => {
+  const [year = 0, month = 0, day = 0] = value.split('-').map(Number);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return year >= 1 && month >= 1 && month <= 12 && day >= 1 && day <= (days[month - 1] ?? 0);
+}, { error: '请输入真实的日历日期' });
+
 /** 库存单位由用户自定义，如 "个" "盒" "500g"。 */
 export const UnitSchema = z.string().min(1).max(16);
 
@@ -116,8 +124,8 @@ export const InventoryCreateInputSchema = z.object({
     .positive({ error: '数量必须大于 0' })
     .max(1_000_000),
   unit: UnitSchema,
-  productionDate: IsoDate.nullable().optional(),
-  expiryDate: IsoDate.nullable().optional(),
+  productionDate: CalendarDate.nullable().optional(),
+  expiryDate: CalendarDate.nullable().optional(),
 });
 export type InventoryCreateInput = z.infer<typeof InventoryCreateInputSchema>;
 
@@ -140,7 +148,7 @@ export const InventoryUpdateInputSchema = z
       .optional(),
     unit: UnitSchema.optional(),
     // null 表示清除到期日；undefined 表示本次不改动。
-    expiryDate: IsoDate.nullable().optional(),
+    expiryDate: CalendarDate.nullable().optional(),
   })
   .refine((value) => Object.values(value).some((field) => field !== undefined), {
     error: '至少需要修改一项',

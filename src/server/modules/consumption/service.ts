@@ -138,8 +138,14 @@ export function undoConsumption(deps: ConsumptionDeps, eventId: string): Consump
         throw new ConflictError('这条记录已经撤销过了');
       }
 
-      // 加回原数量。商品若已被删除则跳过（有扣减历史的商品不允许删除，
-      // 这里仅作防御；`inventory/repository.hasConsumptionHistory` 已挡住）。
+      // 先验证整笔，再加回；不允许跨单位或缺失商品的部分撤销。
+      for (const entry of original.items) {
+        const target = repo.getInventoryStock(db, entry.inventoryItemId);
+        if (!target || target.unit !== entry.unit) {
+          throw new ConflictError('库存商品或单位已变化，请核对并更正库存单位后再撤销');
+        }
+      }
+
       for (const entry of original.items) {
         repo.moveInventoryQuantity(db, entry.inventoryItemId, entry.quantity, now);
       }

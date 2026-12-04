@@ -263,3 +263,43 @@ export const api = mode === 'live' ? httpApi : mockApi;
 4. **Treating an OCR candidate as a confirmed fact.** `OcrCandidates` is
    deliberately every-field-nullable. A type that lets `productName` be a
    required `string` invites code that writes unconfirmed data to inventory.
+
+## Scenario: Calendar write validation and legacy reads
+
+### 1. Scope / Trigger
+Inventory dates cross form, mock/live, HTTP and SQLite without timezone conversion.
+
+### 2. Signatures
+`CalendarDate` refines `IsoDate` in src/shared/schemas.ts. InventoryCreateInputSchema
+uses it for optional nullable productionDate/expiryDate; InventoryUpdateInputSchema
+uses it for optional nullable expiryDate. Read DTOs still use IsoDate format-only.
+No migration/env change.
+
+### 3. Contracts
+Writes require real Gregorian days, years1–9999, leap-year rules including century
+exceptions. Keep YYYY-MM-DD and legal past/null values. Omitted update field is
+unchanged; null clears expiry. Existing invalid but formatted dates stay readable;
+never normalize or rewrite historical data silently. The format-only read schema
+is deliberate compatibility, not permission to loosen writes.
+
+### 4. Validation & Error Matrix
+| Input | Result |
+| --- | --- |
+| 2026-02-31 / 1900-02-29 / year0000 | 400 validation_failed; no write |
+| 2024-02-29 / valid past date | Accepted |
+| null | Accepted where nullable |
+| Legacy formatted impossible day read | Preserve value; no silent correction |
+
+### 5. Good/Base/Bad Cases
+Base: ordinary date unchanged on wire. Good: leap day accepted only in leap year.
+Bad: Date construction rolls February31 into March then accepts the wrong day.
+
+### 6. Tests Required
+Inventory HTTP create/update tests assert invalid dates leave business rows
+unchanged, valid leap/past/null work and legacy dates remain readable. Mock writes
+must reject the same invalid inputs. Arithmetic uses explicit UTC or string order,
+never local timezone parsing of date-only values.
+
+### 7. Wrong vs Correct
+Wrong: reuse regex-only read schema for writes or migrate old dates on read.
+Correct: CalendarDate at write boundary, IsoDate compatibility for existing DTOs.

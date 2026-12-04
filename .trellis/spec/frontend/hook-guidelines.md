@@ -49,14 +49,18 @@ mutation.
 ```tsx
 // hooks/useInventory.ts
 import { useQuery } from '@tanstack/react-query';
-import { api } from '../api';
+import { api } from '../lib';
+import { useSession } from './useSession';
 
 export function useInventory() {
+  const { status } = useSession();
   return useQuery({
     queryKey: ['inventory'],
-    queryFn: () => api.inventory.list(),
+    queryFn: ({ signal }) => api.inventory.list(signal),
+    enabled: status === 'authenticated',
+    networkMode: 'always',
     staleTime: 0,        // design.md §4.4 — never serve a cached stock answer
-    retry: 1,            // reads are idempotent
+    retry: false,        // explicit retry prevents paused background recovery
   });
 }
 ```
@@ -67,10 +71,13 @@ export function useRecommendations(
   mode: 'expiring' | 'manual',
   ingredientIds: string[],
 ) {
+  const { status } = useSession();
   return useQuery({
     queryKey: ['recommendations', { mode, ingredientIds: [...ingredientIds].sort() }],
-    queryFn: () => api.recipe.recommend({ mode, ingredientIds }),
-    enabled: mode === 'expiring' || ingredientIds.length > 0,
+    queryFn: ({ signal }) => api.recipe.recommend({ mode, ingredientIds }, signal),
+    retry: false,
+    networkMode: 'always',
+    enabled: status === 'authenticated' && (mode === 'expiring' || ingredientIds.length > 0),
   });
 }
 ```
@@ -170,3 +177,7 @@ re-derive dates.
    path.
 7. **Forgetting cleanup for a subscription or object URL.** The OCR preview and
    any `AbortController` must be released on unmount.
+
+Session transitions and offline/generation behavior follow the seven-section
+contract in `state-management.md` → Session lifecycle and explicit recovery.
+QueryClient disables focus/reconnect refetch globally; read hooks do not override it.

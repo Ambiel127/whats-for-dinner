@@ -10,7 +10,7 @@ import { useSession } from '../../hooks/useSession';
  * - 失败（`role="alert"`，说明原因并保留已填内容，不清空输入）
  */
 export function LoginScreen() {
-  const { login, error } = useSession();
+  const { login, error, status, retrySession } = useSession();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -74,6 +74,15 @@ export function LoginScreen() {
           <p role="alert" className="text-[14px] text-miss">
             {error}
           </p>
+        ) : null}
+        {status === 'error' ? (
+          <button
+            type="button"
+            onClick={() => void retrySession()}
+            className="h-touch rounded-control border border-border-strong bg-surface text-[14px] text-ink"
+          >
+            重试检查登录状态
+          </button>
         ) : null}
 
         <button

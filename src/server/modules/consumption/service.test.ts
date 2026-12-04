@@ -2,17 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConsumptionInput } from '../../../shared/schemas.js';
 import { openDatabase, type Db } from '../../db/connection.js';
 import { listMigrations, migrate } from '../../db/migrate.js';
 import { ConflictError, ValidationError } from '../../http/errors.js';
 import { createInventoryItem, updateInventoryItem } from '../inventory/service.js';
 import { confirmConsumption, undoConsumption, type ConsumptionDeps } from './service.js';
+import * as repository from './repository.js';
 
 let db: Db | undefined;
 let root: string | undefined;
 afterEach(() => {
+  vi.restoreAllMocks();
   db?.close();
   db = undefined;
   if (root) rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -200,4 +202,44 @@ describe('consumption service', () => {
       'UNIQUE constraint failed: consumption_events.idempotency_key',
     );
   });
+});
+
+
+it('undo unit conflict rejects every line atomically and preserves original history', () => {
+  const { deps, item, input } = setup();
+  const second = createInventoryItem(deps, { displayName: '鸡蛋', quantity: 3, unit: '个' });
+  input.items = [
+    { inventoryItemId: item.id, quantity: 1, unit: '个' },
+    { inventoryItemId: second.id, quantity: 1, unit: '个' },
+  ];
+  const event = confirmConsumption(deps, input);
+  updateInventoryItem(deps, second.id, { unit: '盒' });
+  const before = deps.db.serialize();
+  expect(() => undoConsumption(deps, event.id)).toThrow(ConflictError);
+  expect(deps.db.serialize().equals(before)).toBe(true);
+  expect(quantity(deps.db, item.id)).toBe(1);
+  expect(eventCount(deps.db)).toBe(1);
+  expect(confirmConsumption(deps, input)).toEqual(event);
+  updateInventoryItem(deps, second.id, { unit: '个' });
+  undoConsumption(deps, event.id);
+  expect(quantity(deps.db, item.id)).toBe(2);
+  expect(quantity(deps.db, second.id)).toBe(3);
+});
+
+it('a missing undo target rejects the entire event without altering stock or history', () => {
+  const { deps, item, input } = setup();
+  const second = createInventoryItem(deps, { displayName: '鸡蛋', quantity: 3, unit: '个' });
+  input.items = [
+    { inventoryItemId: item.id, quantity: 1, unit: '个' },
+    { inventoryItemId: second.id, quantity: 1, unit: '个' },
+  ];
+  const event = confirmConsumption(deps, input);
+  const readStock = repository.getInventoryStock;
+  // Public deletion is FK/history-protected; inject a missing repository result
+  // to exercise the defensive boundary without constructing a corrupt database.
+  vi.spyOn(repository, 'getInventoryStock').mockImplementation((db, id) =>
+    id === second.id ? null : readStock(db, id));
+  const before = deps.db.serialize();
+  expect(() => undoConsumption(deps, event.id)).toThrow(ConflictError);
+  expect(deps.db.serialize().equals(before)).toBe(true);
 });

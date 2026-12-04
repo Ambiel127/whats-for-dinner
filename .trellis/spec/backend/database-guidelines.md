@@ -477,3 +477,100 @@ the server, HTTP transmits the UUID, and normal query invalidation still runs.
 - Wrong: assuming a disabled submit button provides backend idempotency.
 - Correct: persist the intent key with a unique constraint and check it under
   the same transaction as inventory/event writes.
+
+## Scenario: Undo unit conflicts
+
+### 1. Scope / Trigger
+Undo after manual correction must not add historical quantities in another unit.
+
+### 2. Signatures
+`undoConsumption(deps: ConsumptionDeps, eventId: string): ConsumptionEvent`;
+`POST /api/consumption/:id/undo` has no body. No migration/env change.
+
+### 3. Contracts
+In the immediate transaction validate every historical item exists and current
+unit equals historical unit before any write. Add actual recorded amounts to
+current stock, flip original status, insert reversing event. Mock follows the
+same atomic rule. Manual unit editing stays available.
+
+### 4. Validation & Error Matrix
+| Condition | Result |
+| --- | --- |
+| Missing item / changed unit | 409 conflict; actionable correction message; no writes |
+| Already undone | 409 conflict |
+| Missing event / reversing event | 404 not_found |
+| All units equal | Restore actual quantities, preserve history |
+
+### 5. Good/Base/Bad Cases
+Base: deduct 2 个 then undo adds 2 个. Good: manual quantity correction survives,
+undo adds 2. Bad: changing to 盒 must not silently add 2 盒.
+
+### 6. Tests Required
+Service/HTTP/mock consumption tests assert mixed-line conflict leaves quantities,
+original status, reversing rows and recently-cooked state unchanged. Inject missing
+target defensively; retain actual-amount and idempotency regressions.
+
+### 7. Wrong vs Correct
+Wrong: add each line before checking later units. Correct: validate the whole
+intent inside `db.transaction(...).immediate()` before moving stock.
+
+## Scenario: Offline restore validation and replacement
+
+### 1. Scope / Trigger
+Backup and restore must reject unrelated SQLite files before replacement.
+Infrastructure SQL belongs in `src/server/db/validate.ts`, not domain services.
+
+### 2. Signatures
+- `node scripts/restore.mjs --list` / `--check <file>`.
+- `node scripts/restore.mjs [--from <file>] [--to <directory>] [--force]`.
+- `validateDatabase(db: Db, current = false): void`.
+- `snapshotDatabase(source: string, destination: string): void`.
+- `verifyApplicationBackup(file: string): { ok: boolean; detail: string }`.
+- `restoreDatabase(source: string, directory: string, force: boolean): string`
+  returns old preserved snapshot path or empty string.
+- `verifyBackupFile(file)` keeps `{ ok, detail }` for scheduler/deploy callers.
+
+### 3. Contracts
+Validate integrity/FKs, continuous migration names/versions 1–6 and migration-derived
+tables/columns/indexes/FKs before upgrading an isolated snapshot. Compare normalized
+sqlite_master definitions too: PRAGMAs omit CHECKs. Ignore SQL comments for historical
+documentation compatibility; reject extra triggers/views. Never migrate source or
+old target. Use SQLite snapshots including committed WAL, not main-file copies.
+`BACKUP_DIR` selects completed backups; omitted --from selects newest, omitted --to
+uses a temporary drill. No new env keys or business migrations.
+
+Lock real target directory with `.restore.lock` using wx. Release only when path
+identity matches the owned descriptor. Reserve UUID staging/preserved paths
+exclusively. Nonempty targets require force; reject aliases and orphan sidecars.
+Before sidecar removal/replacement validate a self-contained old snapshot. Retain
+preserved snapshots and failure diagnostics, cleanup only owned staging files.
+Force/lock never prove downtime: stop all writers and backup schedulers and use an
+exclusive one-shot container. Source must be completed and no longer rewritten.
+
+### 4. Validation & Error Matrix
+| Condition | Result |
+| --- | --- |
+| Duplicate/unknown/missing argument; combined list/check | CLI nonzero |
+| Version 0/future/gap/name mismatch, malformed schema/FK/CHECK, extra trigger/view | Reject before replacement |
+| Valid versions 1–6, including zero business rows | Upgrade isolated snapshot to 6 and revalidate |
+| Nonempty without force / alias / orphan sidecar / existing lock | Refuse; preserve databases and other owner's lock |
+| Snapshot/upgrade failure | No target replacement |
+| Failure after old snapshot exists/replacement starts | Nonzero; keep snapshot and diagnostic |
+| Backup validation failure | `{ ok: false, detail }`; do not delete old good backups |
+
+### 5. Good/Base/Bad Cases
+Base: v6 into empty temp directory. Good: v1 upgrades only its snapshot; forced
+offline replacement preserves committed WAL. Bad: main-file copy followed by WAL
+deletion silently loses committed transactions.
+
+### 6. Tests Required
+`src/server/db/restore.test.ts` uses temporary databases: versions1–6, malformed
+metadata/schema/FKs/CHECKs/extra objects, immutable source, refusal, aliases, WAL,
+cross-process contention, replacement lock ownership and failure preservation.
+Backup tests assert shared validation prevents good-backup removal. Local tests
+do not establish image permissions, real-volume recovery or stopped writers.
+
+### 7. Wrong vs Correct
+Wrong: integrity plus MAX(version)=6, then overwrite destination. Correct: exact
+historical validation, isolated snapshot upgrade, old-state preservation, then
+replacement under an owned directory lock with all writers stopped.

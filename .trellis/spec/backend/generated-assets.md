@@ -83,3 +83,46 @@ inject ~1000 names into a vocabulary the user never chose
 - [ ] New `.gitignore` directory patterns are anchored to the repo root
 - [ ] The build fails loudly when a required generated artifact is empty
 - [ ] An import path never creates `ingredients` rows it did not come from the user
+
+## Scenario: Restore runtime assets and static resource caching
+
+### 1. Scope / Trigger
+Docker delivery must retain seeds/tools; PWA entry points must revalidate.
+
+### 2. Signatures
+`npm run backup:restore -- --list` / `-- --check <file>` uses scripts/restore.mjs
+which imports dist/server/db/restore.js. Development builds server first.
+`registerStatic(app: FastifyInstance, webDistDir: string | null): Promise<void>`;
+WEB_DIST_DIR remains optional, no new env keys.
+
+### 3. Contracts
+Ship only launcher plus compiled dist/migrations/dependencies, never entire
+source/scripts. Exclude root /data and /backups, retain nested src/server/data.
+Nonempty seed is a build gate. Default static/SPA documents to no-cache.
+Only successful 200/304 non-HTML `/assets/<name>-<hash>.<ext>` responses (hash >=8
+alphanumeric/underscore/hyphen characters) get public, max-age=31536000, immutable.
+API errors stay JSON, never SPA; PWA never caches API data.
+
+### 4. Validation & Error Matrix
+| Response | Policy |
+| --- | --- |
+| Served hashed asset 200/304, including HEAD | One-year immutable |
+| index / SPA / manifest / sw / registerSW / unhashed | no-cache |
+| Missing hash-shaped route falling back to HTML | no-cache |
+| Error/POST/API | Never immutable HTML |
+| Empty seed | Build fails |
+
+### 5. Good/Base/Bad Cases
+Base: index revalidates. Good: actual hashed JS stays immutable. Bad: cache a
+hash-looking missing route's index fallback for a year.
+
+### 6. Tests Required
+src/server/static.test.ts uses real temp files for 200/304/HEAD, entries, missing
+hash fallback and API/errors. Restore tests assert launcher/ignore boundaries.
+Separately build a clean final image and exercise node-user list/check/temp-volume
+restore and empty-db seed initialization without source mounts. Docker absence
+blocks acceptance; file existence does not establish executable delivery.
+
+### 7. Wrong vs Correct
+Wrong: global immutable and all scripts copied. Correct: successful hashed asset
+policy, no-cache default and minimal compiled restore launcher.

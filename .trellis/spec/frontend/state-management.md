@@ -79,10 +79,9 @@ const confirm = useMutation({
 });
 ```
 
-**Optimistic updates are opt-in per mutation, not a default.** They are
-appropriate where the server is expected to always succeed and the latency is
-user-visible: recording a deduction. They are not appropriate for OCR
-submission or login.
+**Optimistic updates are opt-in per mutation, not a default.** Deduction waits for the applied server result because stock can change
+concurrently; do not optimistically apply requested amounts. OCR and login also
+wait for server confirmation.
 
 **`staleTime` is 0.** This is a deliberate deviation from the usual
 single-page-app default, required by
@@ -94,7 +93,7 @@ recommendation. Always refetch on mount.
 static assets only. A cached `GET /api/inventory` surviving a deduction is the
 exact failure this rule exists to prevent.
 
-**Retry only idempotent reads.** Set `retry: 1` on queries. Never auto-retry a
+**Recovery is explicit.** Use explicit retries (`retry: false`) for session-derived queries to avoid paused background recovery. Never auto-retry a
 mutation: a retried deduction can double-deduct. A failed mutation shows an
 error with an explicit retry the user taps.
 
@@ -155,12 +154,26 @@ Session lifecycle is defined in `design.md` §4.4 and constrains the frontend:
   "the last request returned 401".
 - **The 7-day idle expiry is sliding, and only user activity extends it.** A
   background poll must not keep a session alive. Concretely: do not add a
-  `refetchInterval` to any query, and do not add a "keep-alive" ping. When a
-  request 401s, `useSession` flips to `anonymous` and the router shows the login
-  screen.
+  `refetchInterval` to any query, and do not add a "keep-alive" ping. Focus and
+  reconnect do not refetch the session; session retry is an explicit user
+  action.
+- Session lookup has distinct checking, recoverable error, active, anonymous,
+  logging-out, and locally-locked states. A network failure is not anonymous.
+  Logout hides protected UI immediately; only server confirmation (including a
+  401) establishes anonymous. On logout failure, keep the current route locked,
+  explain that server revocation is unconfirmed, and offer an explicit retry.
+- Increment a session generation at logout start, session-invalidating 401, and
+  login start. Requests capture it; stale reads and mutations cannot update
+  caches, trigger a new-session logout, or run success/navigation effects.
+  Cancel reads with `AbortSignal` and clear non-session query data on logout/401;
+  retain the observed `['session']` query. Cancellation, cache removal, and the
+  generation guard cover different races and are all required.
+- Offline reads and mutations must not pause and silently resume after reconnect.
+  They fail in the current interaction; the user explicitly retries. Keep
+  mutation retries disabled.
 - Do not persist session-derived state to `localStorage`. Any client-side
   "remember me" flag is a second, unsynchronized source of truth that will
-  outlive the cookie.
+  outlive the HttpOnly cookie.
 
 ---
 
@@ -194,9 +207,107 @@ Session lifecycle is defined in `design.md` §4.4 and constrains the frontend:
 9. **Letting the mock drift from the backend.** The mock is what `npm run dev`
    and the manual walkthrough run on, so a divergence is not cosmetic — dev
    would show behaviour production does not have. M2 hit this: the mock matched
-   ingredient names by substring (`小葱` → `葱`, an M3 feature) and did not
+   ingredient names by substring (`小葱` → `葱`, historical behavior now forbidden) and did not
    auto-create on a miss, while the backend does normalized exact matching and
    auto-creates. The fix is to share the implementation, not to re-describe it:
    `normalizeIngredientName` lives in `src/shared/ingredient-names.ts` and is
    imported by both `src/server/modules/ingredients/service.ts` and
    `src/web/lib/mock.ts`.
+
+## Scenario: Confirmation draft and recommendation context
+
+### 1. Scope / Trigger
+Confirmation spans recipe demand, latest stock, HTTP idempotency and results.
+
+### 2. Signatures
+`allocateConsumption(recipe: Recipe, items: InventoryItem[])` returns rows and
+shortages. DraftRow = { itemId, expectedUnit, prefilled, fromRecipe }.
+POST /api/consumption carries UUID idempotencyKey, recipe reference and unique
+{ inventoryItemId, quantity, unit } lines, returns ConsumptionEvent. Recommendation
+URL uses mode and repeated ingredientIds. No env additions.
+
+### 3. Contracts
+Initialize after this mount's inventory fetch. Merge positive known demands by
+ingredientId+unit; allocate same-unit batches by actual expiry (past first, null
+last, stable id tie). Keep each item once and all matching batches visible/editable.
+Unknown/mixed units stay references, never convert. Draft holds IDs/expected
+units/quantities; facts come from latest query. Refresh preserves entered amounts.
+Changed unit requires explicit recheck and clears amount. One UUID per mounted
+intent, including recipe route changes; retries keep key. Show requested versus
+actual/zero lines before return. After leaving, current-session invalidation may
+run, old navigation may not. Mode/selection live in URL; back refetches facts.
+
+### 4. Validation & Error Matrix
+| Condition | Result |
+| --- | --- |
+| Empty amount | null, skip; all empty gets actionable alert |
+| Nonfinite/negative/above-stock | Accessible error, block confirmation |
+| Missing stock / changed unit | Block, require recheck/re-entry |
+| Same key and payload | Original event, no second deduction |
+| Changed payload after response loss | 409 re-entry guidance; never silently change key |
+| Concurrent lower stock | Display actual lower/zero amount from event |
+
+### 5. Good/Base/Bad Cases
+Base: demand5, batches2+4 allocate2+3. Good: refreshed units require recheck.
+Bad: display99 but submit silently clamped4, or navigate after leaving.
+
+### 6. Tests Required
+consume-utils tests assert merging/batches/shortages/no conversion. Confirmation
+tests assert fresh fetch, clearing/ranges, preserved draft, unit recheck,
+replay/conflict/new route key, actual amounts and late response. Recommend tests
+assert URL selection/back and stable full/partial sections.
+
+### 7. Wrong vs Correct
+Wrong: freeze InventoryItem in draft, pick first batch for every ingredient.
+Correct: store intent IDs, derive current facts and allocate unique batch rows.
+
+## Scenario: Session lifecycle and explicit recovery
+
+### 1. Scope / Trigger
+Late responses, offline pauses and logout failures can expose obsolete data.
+
+### 2. Signatures
+SessionStatus = unknown | error | authenticated | anonymous | loggingOut |
+locallyLocked. Context offers login/logout/retrySession/error.
+`guardApiBySessionGeneration(client: ApiClient): ApiClient` wraps mock/live.
+Read methods accept optional AbortSignal. No new env or persisted session key.
+
+### 3. Contracts
+Queries: staleTime0, retry:false, networkMode:always; no interval/focus/reconnect
+refetch. Protected hooks enable only when authenticated. Session observer stays,
+but lookup latch disables across login/logout/current401 transitions; invalidation
+cannot unlock locallyLocked. Explicit retrySession may refetch.
+Advance generation at login start/logout start/current401. Guard success and401
+against captured generation. Abort reads, cancel queries and remove non-session
+data: separate protections. HTTP signals current401 before parsing even non-JSON
+proxy bodies; exclude login credential401. Offline guard rejects before invoking
+mock/live adapters. Mutations never auto-retry or pause for reconnect.
+TanStack may resume a delayed retry on focus even with refetchOnWindowFocus:false;
+retry:false prevents background renewal, not only reconnect refetch disabling.
+
+### 4. Validation & Error Matrix
+| Condition | Result |
+| --- | --- |
+| Initial session network/500 | error and retry, never anonymous/infinite loading |
+| Logout start | Hide protected UI, loggingOut |
+| Logout success/current401 | anonymous, sensitive cache removal |
+| Logout network/500 | locallyLocked, revocation unconfirmed, explicit retry |
+| Old-generation success/401 | Suppress before cache/navigation/new-session logout |
+| Offline call | Immediate actionable error; no queued adapter work |
+
+### 5. Good/Base/Bad Cases
+Base: user retries failed lookup. Good: failed logout stays locked through
+invalidation/reconnect. Bad: claim revoked cookie after network failure; refresh
+may still authenticate via HttpOnly cookie.
+
+### 6. Tests Required
+App/useSession/client/http/session-boundary tests use deferred responses, real
+hooks/guard with stubbed HTTP, onlineManager/focusManager and abort signals.
+Assert observer retained, cache cleared, disabled reads while locked, no focus/
+reconnect retry, old success/401 has no callbacks/invalidation/new-session logout,
+and explicit logout retry recovers. Include mock offline suppression.
+
+### 7. Wrong vs Correct
+Wrong: queryClient.clear or logout catch→anonymous; one automatic retry with only
+reconnect refetch disabled. Correct: retained observer, locked/error states,
+abort+generation+cache removal, retry:false and explicit user recovery.

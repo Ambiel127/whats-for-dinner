@@ -88,10 +88,13 @@ async function renderManual(results: Recommendation[], partial = false) {
   await user.click(await screen.findByRole('button', { name: '番茄' }));
   await user.click(screen.getByRole('button', { name: '鸡蛋' }));
   await waitFor(() =>
-    expect(api.recipe.recommend).toHaveBeenLastCalledWith({
-      mode: 'manual',
-      ingredientIds: ['tomato', 'egg'],
-    }),
+    expect(api.recipe.recommend).toHaveBeenLastCalledWith(
+      {
+        mode: 'manual',
+        ingredientIds: ['tomato', 'egg'],
+      },
+      expect.any(AbortSignal),
+    ),
   );
   return user;
 }
@@ -142,7 +145,7 @@ describe('手动推荐分区', () => {
     const partialCard = within(partial).getByRole('button', { name: /番茄拌奶酪/ });
     expect(within(partialCard).getByText('缺 1 项')).toBeInTheDocument();
     expect(within(partialCard).getByText('奶酪 缺')).toBeInTheDocument();
-    expect(screen.queryByText(/完整匹配的菜谱不够/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/下面还有标着/)).not.toBeInTheDocument();
   });
 
   it('只有完整匹配时隐藏部分标题和分隔线，即使汇总 partial 为 true', async () => {
@@ -150,7 +153,7 @@ describe('手动推荐分区', () => {
     const full = await screen.findByRole('region', { name: '完整匹配 1 道' });
     expect(full).not.toHaveClass('border-t');
     expect(screen.queryByRole('heading', { name: /部分匹配/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/完整匹配的菜谱不够/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/下面还有标着/)).not.toBeInTheDocument();
     expect(within(full).getByRole('button', { name: /番茄炒蛋/ })).toBeInTheDocument();
   });
 
@@ -182,6 +185,27 @@ describe('手动推荐分区', () => {
     );
   });
 
+  it('菜谱详情返回时恢复 URL 中的推荐模式和多选食材', async () => {
+    const result = recommendation('recipe-full', '番茄鸡蛋汤', 'full');
+    vi.spyOn(api.recipe, 'get').mockResolvedValue(result.recipe);
+    const recommend = vi.spyOn(api.recipe, 'recommend').mockResolvedValue({ results: [result], partial: false });
+    const user = await renderManual([result]);
+
+    await user.click(await screen.findByRole('button', { name: /番茄鸡蛋汤/ }));
+    expect(await screen.findByRole('heading', { name: '番茄鸡蛋汤', level: 1 })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '返回' }));
+
+    expect(await screen.findByRole('tab', { name: '选主食材' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: '番茄' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '鸡蛋' })).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() =>
+      expect(recommend).toHaveBeenLastCalledWith(
+        { mode: 'manual', ingredientIds: ['tomato', 'egg'] },
+        expect.any(AbortSignal),
+      ),
+    );
+  });
+
   it.each(['full', 'partial'] as const)('%s 分区卡片仍可进入对应菜谱详情', async (kind) => {
     const result = recommendation(`recipe-${kind}`, '番茄测试菜谱', kind);
     const getRecipe = vi.spyOn(api.recipe, 'get').mockResolvedValue(result.recipe);
@@ -191,7 +215,7 @@ describe('手动推荐分区', () => {
       await screen.findByRole('heading', { name: '番茄测试菜谱', level: 1 }),
     ).toBeInTheDocument();
     expect(screen.getByText('将食材放入锅中煮熟。')).toBeInTheDocument();
-    expect(getRecipe).toHaveBeenCalledWith(`recipe-${kind}`);
+    expect(getRecipe).toHaveBeenCalledWith(`recipe-${kind}`, expect.any(AbortSignal));
   });
 });
 
@@ -209,6 +233,6 @@ describe('临期推荐保持原样', () => {
     expect(precedes(first, screen.getByRole('button', { name: /番茄炒蛋/ }))).toBe(true);
     expect(screen.queryByRole('heading', { name: /完整匹配|部分匹配/ })).not.toBeInTheDocument();
     expect(screen.getAllByRole('list')).toHaveLength(1);
-    expect(screen.getByText(/完整匹配的菜谱不够/)).toBeInTheDocument();
+    expect(screen.getByText(/下面还有标着/)).toBeInTheDocument();
   });
 });

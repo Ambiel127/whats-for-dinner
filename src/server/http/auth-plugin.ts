@@ -32,12 +32,6 @@ export function isPublicApiPath(path: string): boolean {
  */
 const COOKIE_MANAGING_PATHS = new Set(['/api/auth/login', '/api/auth/logout']);
 
-function normalizePath(url: string): string {
-  const withoutQuery = url.split('?')[0] ?? '';
-  const trimmed = withoutQuery.replace(/\/+$/, '');
-  return trimmed === '' ? '/' : trimmed;
-}
-
 /** Cookie 配置：续期时重新下发 cookie 需要这两个值。 */
 export type AuthPluginOptions = {
   secureCookie: boolean;
@@ -53,9 +47,9 @@ export type AuthPluginOptions = {
 export function createAuthPlugin(deps: AuthDeps, options: AuthPluginOptions) {
   const { secureCookie, ttlSeconds } = options;
   return function authPlugin(app: FastifyInstance): void {
-    app.addHook('onRequest', (req: FastifyRequest, reply: FastifyReply, done) => {
-      const path = normalizePath(req.url);
-      if (!path.startsWith('/api/')) {
+    app.addHook('preHandler', (req: FastifyRequest, reply: FastifyReply, done) => {
+      const path = req.routeOptions.url ?? '';
+      if (path !== '/api' && !path.startsWith('/api/')) {
         req.auth = null;
         done();
         return;

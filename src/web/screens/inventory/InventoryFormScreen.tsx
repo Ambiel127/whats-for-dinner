@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { AppShell } from '../../components/AppShell';
 import { EmptyState } from '../../components/EmptyState';
@@ -79,6 +79,8 @@ type FormProps = { mode: 'create' } | { mode: 'edit'; item: InventoryItem };
 
 function InventoryForm(props: FormProps) {
   const navigate = useNavigate();
+  const active = useRef(true);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const create = useCreateInventory();
   const update = useUpdateInventory();
   const remove = useDeleteInventory();
@@ -149,7 +151,7 @@ function InventoryForm(props: FormProps) {
       setFieldErrors({});
       try {
         await update.mutateAsync({ id: item.id, input: parsed.data });
-        void navigate(ROUTES.inventory, { replace: true });
+        if (active.current) void navigate(ROUTES.inventory, { replace: true });
       } catch (error) {
         if (error instanceof ApiRequestError && error.code === 'unauthorized') throw error;
         setSubmitError(errorMessage(error));
@@ -165,7 +167,7 @@ function InventoryForm(props: FormProps) {
     setFieldErrors({});
     try {
       await create.mutateAsync(parsed.data);
-      void navigate(ROUTES.inventory, { replace: true });
+      if (active.current) void navigate(ROUTES.inventory, { replace: true });
     } catch (error) {
       if (error instanceof ApiRequestError && error.code === 'unauthorized') throw error;
       setSubmitError(errorMessage(error));
@@ -177,7 +179,7 @@ function InventoryForm(props: FormProps) {
     setSubmitError(null);
     try {
       await remove.mutateAsync(item.id);
-      void navigate(ROUTES.inventory, { replace: true });
+      if (active.current) void navigate(ROUTES.inventory, { replace: true });
     } catch (error) {
       if (error instanceof ApiRequestError && error.code === 'unauthorized') throw error;
       // 409 的可读 message 由后端给出，直接展示，不自编文案。

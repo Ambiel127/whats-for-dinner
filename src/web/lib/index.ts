@@ -1,6 +1,10 @@
 import { httpApi } from './http';
 import { createMockApi } from './mock';
-import { setUnauthorizedListener, type ApiClient } from './client';
+import {
+  guardApiBySessionGeneration,
+  setUnauthorizedListener,
+  type ApiClient,
+} from './client';
 
 /**
  * 唯一允许读取 `VITE_API_MODE` 的地方。
@@ -11,8 +15,13 @@ import { setUnauthorizedListener, type ApiClient } from './client';
 // 为降低环境差异，用可选链兜底。
 const mode = import.meta.env?.VITE_API_MODE ?? 'mock';
 
-export const api: ApiClient = mode === 'live' ? httpApi : createMockApi();
+const selectedApi: ApiClient = mode === 'live' ? httpApi : createMockApi();
+export const api = guardApiBySessionGeneration(selectedApi);
 
 export { setUnauthorizedListener };
 export type { ApiClient } from './client';
-export { ApiRequestError, errorMessage } from './client';
+export {
+  ApiRequestError,
+  errorMessage,
+  type StaleSessionRequestError,
+} from './client';

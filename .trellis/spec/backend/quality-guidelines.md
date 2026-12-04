@@ -287,3 +287,95 @@ Mock tests do not establish production SSH, certificates or database restoration
 - Correct: build the verified event SHA; replace app only after backup succeeds.
 - Wrong: promise rollback by starting an older image against any newer schema.
 - Correct: check schema compatibility first; image rollback is not DB rollback.
+
+## Scenario: API authentication and login throttling
+
+### 1. Scope / Trigger
+Encoded routes need identical protection; failures must be bounded without
+permanently locking the account or existing sessions.
+
+### 2. Signatures
+Root `preHandler` uses `req.routeOptions.url`. Public routes are exactly
+`/api/health`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/session`.
+`POST /api/auth/login` accepts LoginInputSchema and returns SessionResponse.
+No env additions; credentials and TTL remain validated by env.ts.
+
+### 3. Contracts
+API catch-all is protected. Only matched login/logout manage their own cookies;
+other valid-session requests renew browser Max-Age and DB expiry together.
+Schema validation precedes credentials. Synchronous per-DB process-local queue
+stores at most 10 failures in 600000 ms; entries expire at exact boundary. Success
+clears, restart resets, rejected attempts never extend the window. No async gap
+between threshold check, credentials and update. Forwarded headers do not partition
+the window. Short account-wide denial is the accepted single-account tradeoff.
+
+### 4. Validation & Error Matrix
+| Condition | Result |
+| --- | --- |
+| Anonymous protected normal/encoded route | 401 envelope; no handler write/cookie |
+| Malformed login | 400 validation_failed; no credential check/failure count |
+| Wrong credentials before limit | 401 plus one failure |
+| Full window | 429 rate_limited; Retry-After=max(1,ceil(remaining ms/1000)); no session/cookie |
+| Unknown API, valid session | JSON 404, never SPA |
+
+### 5. Good/Base/Bad Cases
+Base: successful login creates one cookie. Good: encoded logout only clears the
+incoming cookie. Bad: raw prefix check misses `/%61pi/...`.
+
+### 6. Tests Required
+`src/server/modules/auth/security.test.ts` enumerates protected routes, normal/
+encoded reads/writes, handler spies and DB immutability; cover public cookie
+exclusions, malformed paths, concurrent threshold, staggered exact expiry,
+ceil Retry-After, forwarded spoofing, reset and existing sessions. Cookie expiry
+assertions belong on response headers.
+
+### 7. Wrong vs Correct
+Wrong: authenticate from req.url in onRequest. Correct: matched route identity
+in preHandler, including API catch-all.
+
+## Restore regression gate
+Process tests use temporary databases; see `database-guidelines.md` → Offline
+restore validation and replacement. Docker absence is missing image validation.
+
+## Scenario: Exact identity and recommendation ranking
+
+### 1. Scope / Trigger
+Overlapping food names must not create false inventory matches.
+
+### 2. Signatures
+`createIngredientResolver(db: Db): IngredientResolver`;
+`resolve(rawName: string): Ingredient | null`;
+`GET /api/recommend?mode=expiring|manual&ingredientIds=<id>` (repeat ids).
+Response is RecommendResponseSchema; no new schema/env keys.
+
+### 3. Contracts
+Resolve normalized exact names then explicit aliases, never substring. Recipe
+reads resolve current vocabulary without creating ingredients; mock retains import
+names separately from rawText. Expiring requires positive-stock match; manual
+requires selected overlap. Full manual means all selections occur, not all stock
+exists. Full precedes partial, then earliest actual expiry ascending including
+past, null last. Recently cooked never changes order; no threshold or historical
+mapping rewrite. Explicit aliases belong to the backend vocabulary; mock has no
+alias-management interface and must not invent fuzzy aliases.
+
+### 4. Validation & Error Matrix
+| Condition | Result |
+| --- | --- |
+| No exact/explicit alias | null; display missing, never infer identity |
+| Zero stock match in expiring / zero selected overlap in manual | Exclude recipe |
+| No results | Empty list with inventory/selection recovery |
+| Some selected overlap | partial, even alongside many full results |
+
+### 5. Good/Base/Bad Cases
+Base: 牛奶 resolves 牛奶. Good: 牛奶巧克力 coexists; aliases stay explicit.
+Bad: substring treats chocolate as milk stock.
+
+### 6. Tests Required
+Resolver tests cover both creation orders, normalization and aliases. Service/mock
+recommend tests cover yesterday/today/future/null, batches, zero/full/partial,
+expired inclusion and recent-marker stability. Mock import-before-stock resolves
+list/get/recommend even when rawText differs from name.
+
+### 7. Wrong vs Correct
+Wrong: `name.includes(candidate)` or filter dates >=0. Correct: exact/alias
+identity with all positive-stock expiry dates, including negative day offsets.

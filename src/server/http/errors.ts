@@ -52,8 +52,10 @@ export class ProviderUnavailableError extends AppError {
 }
 
 export class RateLimitedError extends AppError {
-  constructor(message = '请求过于频繁，请稍后再试') {
+  readonly retryAfterSeconds: number | undefined;
+  constructor(message = '请求过于频繁，请稍后再试', retryAfterSeconds?: number) {
     super('rate_limited', message, 429);
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 

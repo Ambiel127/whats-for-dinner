@@ -178,3 +178,6 @@ on a phone.
 6. **Assuming desktop layout implies mobile.** Verify on a real iPhone, not the
    browser's responsive emulator — safe-area insets and `dvh` do not reproduce
    there.
+
+## Quantity editing
+Report number or null, support clearing, never silently clamp typed input. Nonfinite, negative or above-stock quantities block confirmation with an accessible error.

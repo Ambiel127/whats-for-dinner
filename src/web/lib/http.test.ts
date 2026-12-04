@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiRequestError } from './client';
+import { advanceSessionGeneration, ApiRequestError, notifyUnauthorized, setUnauthorizedListener } from './client';
 import { httpApi } from './http';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -177,8 +177,47 @@ describe('live 模式下的做菜记录（M4 已接入）', () => {
   });
 });
 
+describe('HTTP cancellation', () => {
+  it('passes the query AbortSignal to fetch and preserves an abort rejection', async () => {
+    let observedSignal: AbortSignal | null = null;
+    const abortingFetch = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      observedSignal = init?.signal ?? null;
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          'abort',
+          () => reject(new DOMException('The operation was aborted', 'AbortError')),
+          { once: true },
+        );
+      });
+    });
+    vi.stubGlobal('fetch', abortingFetch);
+    const controller = new AbortController();
+    const request = httpApi.inventory.list(controller.signal);
+    controller.abort();
+
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    expect(observedSignal).toBe(controller.signal);
+  });
+});
+
 describe('live 模式下仍未实现的域', () => {
   it('OCR 明确报「尚未开放」，并保留手动录入路径', async () => {
     await expectNotImplemented(() => httpApi.ocr.recognize(new File([], 'x.jpg')), '手动填写');
   });
+});
+
+it('an HTTP 401 invalidates the current generation even with a non-JSON proxy body', async () => {
+  const listener = vi.fn();
+  setUnauthorizedListener(listener);
+  const generation = advanceSessionGeneration();
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>unauthorized</html>', { status: 401 })));
+  try {
+    await expect(httpApi.inventory.list()).rejects.toBeInstanceOf(ApiRequestError);
+    expect(listener).toHaveBeenCalledExactlyOnceWith(generation);
+    advanceSessionGeneration();
+    notifyUnauthorized(generation);
+    expect(listener).toHaveBeenCalledOnce();
+  } finally {
+    setUnauthorizedListener(null);
+  }
 });

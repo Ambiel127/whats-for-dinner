@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useEffect } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { AppShell } from '../../components/AppShell';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorNotice, ScreenSkeleton } from '../../components/ErrorNotice';
@@ -25,22 +25,33 @@ type Mode = 'expiring' | 'manual';
 export function RecommendScreen() {
   const navigate = useNavigate();
   const location = useLocation();
-  // 首页的「选主食材」入口带着 mode 进来，落地即是对应模式。
-  const [mode, setMode] = useState<Mode>(
-    (location.state as { mode?: Mode } | null)?.mode === 'manual' ? 'manual' : 'expiring',
-  );
-  const [selected, setSelected] = useState<string[]>([]);
+  const [params, setParams] = useSearchParams();
+  const mode: Mode = (params.get('mode') ?? (location.state as { mode?: Mode } | null)?.mode) === 'manual' ? 'manual' : 'expiring';
+  const selected = params.getAll('ingredientIds');
+  function update(mode: Mode, ids: string[]): void {
+    const next = new URLSearchParams();
+    next.set('mode', mode);
+    ids.forEach((id) => next.append('ingredientIds', id));
+    setParams(next, { replace: true });
+  }
+  const setSelected = (ids: string[]) => update(mode, ids);
 
   const ingredients = useIngredients();
-  const recommendations = useRecommendations(mode, selected);
+  const validSelected = ingredients.isSuccess ? selected.filter((id) => ingredients.data.some((ingredient) => ingredient.id === id)) : selected;
+  useEffect(() => {
+    if (!params.has('mode')) {
+      const next = new URLSearchParams(params);
+      next.set('mode', mode);
+      setParams(next, { replace: true });
+    }
+  }, [params, mode, setParams]);
+  const recommendations = useRecommendations(mode, validSelected);
 
   function toggle(id: string): void {
-    setSelected((current) =>
-      current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id],
-    );
+    setSelected(selected.includes(id) ? selected.filter((entry) => entry !== id) : [...selected, id]);
   }
 
-  const manualWithoutSelection = mode === 'manual' && selected.length === 0;
+  const manualWithoutSelection = mode === 'manual' && validSelected.length === 0;
   const manualGroups =
     mode === 'manual' && recommendations.isSuccess
       ? [
@@ -70,9 +81,10 @@ export function RecommendScreen() {
           { value: 'manual', label: '选主食材' },
         ]}
         value={mode}
-        onChange={(next) => setMode(next === 'manual' ? 'manual' : 'expiring')}
+        onChange={(next) => update(next === 'manual' ? 'manual' : 'expiring', selected)}
       />
 
+      {selected.length !== validSelected.length ? <p role="status">部分所选食材已删除，已忽略；可以清空后重新选择。</p> : null}
       {mode === 'manual' ? (
         <section className="mb-4">
           <div className="flex items-baseline justify-between gap-2">
@@ -211,7 +223,7 @@ export function RecommendScreen() {
           <>
             {recommendations.data.partial ? (
               <p className="mb-3 rounded-card bg-warn-soft p-3 text-[13px] leading-relaxed text-warn">
-                完整匹配的菜谱不够，下面还有标着「缺 N 项」的部分匹配备选。
+                下面还有标着「缺 N 项」的部分匹配备选。
               </p>
             ) : null}
 

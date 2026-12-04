@@ -94,17 +94,17 @@ describe('匹配阶梯第 2 级：别名精确相等', () => {
   });
 });
 
-describe('匹配阶梯第 3 级：双向包含，取最长匹配', () => {
-  it('菜谱名包含词表名时命中（大西红柿 → 西红柿）', async () => {
-    const { idByName, resolve } = await wordList(['西红柿']);
+describe('禁止双向包含匹配', () => {
+  it('菜谱名包含词表名不命中（大西红柿 → 西红柿）', async () => {
+    const { resolve } = await wordList(['西红柿']);
 
-    expect(resolve('大西红柿')?.id).toBe(idByName.get('西红柿'));
+    expect(resolve('大西红柿')).toBeNull();
   });
 
-  it('词表名包含菜谱名时也命中（西红柿 → 西红柿块）', async () => {
-    const { idByName, resolve } = await wordList(['西红柿块']);
+  it('词表名包含菜谱名不命中（西红柿 → 西红柿块）', async () => {
+    const { resolve } = await wordList(['西红柿块']);
 
-    expect(resolve('西红柿')?.id).toBe(idByName.get('西红柿块'));
+    expect(resolve('西红柿')).toBeNull();
   });
 
   it('多个候选都是子串时取最长（小白菜 优先于 白菜）', async () => {
@@ -136,9 +136,12 @@ describe('未命中', () => {
   });
 });
 
-// 已知行为，不是缺陷，但值得记住：
-// `createIngredient` 用 `resolveIngredientByName` 做去重守卫，而后者包含第 3 级
-// 包含匹配。因此词表里已有「白菜」时，用户新增「小白菜」会被拒，提示
-// 「「白菜」已经在常用食材里了」——而这是两种不同的菜。
-// 本文件因此直接写表建词表。是否要收紧新增路径的守卫（只做第 0–2 级），
-// 属于产品决策，不在 M3 范围内。
+
+it.each([['牛奶', '牛奶巧克力'], ['牛奶巧克力', '牛奶'], ['白菜', '小白菜'], ['小白菜', '白菜']])('用户创建 %s / %s 保持独立身份', async (a, b) => {
+  const { d } = await wordList([]);
+  const { createIngredient, ensureIngredientForName } = await import('./service.js');
+  const first = createIngredient(d, { name: a, defaultUnit: '个' });
+  const second = ensureIngredientForName(d, b, '盒');
+  expect(second.id).not.toBe(first.id);
+  expect(ensureIngredientForName(d, ` ${a} `, '个').id).toBe(first.id);
+});

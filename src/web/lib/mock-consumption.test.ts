@@ -184,3 +184,19 @@ describe('mock 确认幂等', () => {
     expect(await b.api.consumption.confirm(input)).toEqual(eventB);
   });
 });
+
+
+it('mock rejects a cross-unit multi-line undo without partial stock/history writes', async () => {
+  const { api, first, second, input } = await consumptionContext();
+  input.items = [
+    { inventoryItemId: first.id, quantity: 1, unit: first.unit },
+    { inventoryItemId: second.id, quantity: 1, unit: second.unit },
+  ];
+  const event = await api.consumption.confirm(input);
+  await api.inventory.update(second.id, { unit: '克' });
+  const stock = await api.inventory.list();
+  const history = await api.consumption.history();
+  await expect(api.consumption.undo(event.id)).rejects.toMatchObject({ status: 409 });
+  expect(await api.inventory.list()).toEqual(stock);
+  expect(await api.consumption.history()).toEqual(history);
+});

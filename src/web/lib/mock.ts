@@ -24,6 +24,8 @@ import { isKitchenTool, stripAnnotations } from '../../shared/kitchen-tools';
 import { isPantryStaple } from '../../shared/pantry-staples';
 import {
   ConsumptionInputSchema,
+  InventoryCreateInputSchema,
+  InventoryUpdateInputSchema,
   KNOWN_RECIPE_LICENSES,
   RecipeImportInputSchema,
 } from '../../shared/schemas';
@@ -117,6 +119,16 @@ function ingredientLabel(rawText: string): string {
 
 export function createMockApi() {
   const state = createState();
+  const recipeNames = new Map(state.recipes.map((recipe) => [recipe.id, recipe.ingredients.map((ing) => state.ingredients.find((item) => item.id === ing.ingredientId)?.name ?? ingredientLabel(ing.rawText))]));
+  const resolveRecipe = (recipe: Recipe): Recipe => ({
+    ...recipe,
+    ingredients: recipe.ingredients.map((ingredient, index) => ({
+      ...ingredient,
+      ingredientId: recipeNames.has(recipe.id)
+        ? resolveIngredientId(recipeNames.get(recipe.id)?.[index] ?? ingredientLabel(ingredient.rawText))
+        : ingredient.ingredientId,
+    })),
+  });
   const confirmationKeys = new Map<string, { payload: string; eventId: string }>();
 
   const authenticated = (): SessionResponse => {
@@ -201,6 +213,7 @@ export function createMockApi() {
   /** 三条录入路径共用的唯一构造：`RecipeImportInput` → `Recipe`。 */
   const buildRecipe = (input: RecipeImportInput): Recipe => {
     const id = newRecipeId();
+    recipeNames.set(id, input.ingredients.map((ingredient) => stripAnnotations(ingredient.name) || ingredient.name));
     return {
       id,
       source: {
@@ -320,6 +333,7 @@ export function createMockApi() {
       },
       create: async (input: InventoryCreateInput): Promise<InventoryItem> => {
         requireSession();
+        if (!InventoryCreateInputSchema.safeParse(input).success) throw new ApiRequestError('validation_failed', '请检查数量和日历日期', 400);
         const now = new Date().toISOString();
         // 商品名到规范化食材的映射：与后端 `ensureIngredientForName` 一致——
         // 归一化精确匹配，命中则复用，未命中则自动新建一条常用食材。
@@ -358,6 +372,7 @@ export function createMockApi() {
       },
       update: async (id: string, input: InventoryUpdateInput): Promise<InventoryItem> => {
         requireSession();
+        if (!InventoryUpdateInputSchema.safeParse(input).success) throw new ApiRequestError('validation_failed', '请检查数量和日历日期', 400);
         const existing = state.items.find((entry) => entry.id === id);
         if (!existing) throw new ApiRequestError('not_found', '找不到这件商品', 404);
         // 手动更正 = 纯覆盖当前值，不写事件、不改写历史（design.md §4.1）。
@@ -396,14 +411,14 @@ export function createMockApi() {
       list: async (): Promise<Recipe[]> => {
         requireSession();
         // 返回新数组：TanStack Query 的结构共享会因同一引用而跳过更新。
-        return [...state.recipes];
+        return state.recipes.map(resolveRecipe);
       },
 
       get: async (id: string): Promise<Recipe> => {
         requireSession();
         const recipe = state.recipes.find((r) => r.id === id);
         if (!recipe) throw new ApiRequestError('not_found', '找不到这条菜谱，可能已下架', 404);
-        return recipe;
+        return resolveRecipe(recipe);
       },
 
       create: async (input: RecipeImportInput): Promise<Recipe> => {
@@ -468,10 +483,10 @@ export function createMockApi() {
         const build = (recipe: Recipe): Recommendation => {
           // 工具行与基础调味品展示但不参与匹配判定（design.md §3.3 / §6.3）。
           const matchable = recipe.ingredients.filter(
-            (ing) => !isIgnorableIngredient(ing.rawText),
+            (ing, index) => !isIgnorableIngredient(recipeNames.get(recipe.id)?.[index] ?? ing.rawText),
           );
           const mapped = matchable.filter((ing) => ing.ingredientId !== null);
-          const matches = mapped.map((ing) => matchFor(ing.ingredientId as string));
+          const matches = [...new Set(mapped.flatMap((ing) => ing.ingredientId ? [ing.ingredientId] : []))].map(matchFor);
           const hitIds = new Set(mapped.map((ing) => ing.ingredientId));
           // 未匹配词表的原料没有 ingredientId，`matches` 表达不了，
           // 但必须计入缺失，否则它在卡片上完全不可见。
@@ -506,14 +521,16 @@ export function createMockApi() {
           };
         };
 
-        const results = state.recipes.map((recipe) => build(recipe));
+        const results = state.recipes.map(resolveRecipe).map(build).filter((result) =>
+          result.matches.some((match) => input.mode === 'manual' ? selected.has(match.ingredientId) : match.hasStock),
+        );
         // 排序：完整匹配在前；同组内按最先到期天数升序（无到期日的最后）。
         // 「最近做过」不参与排序——标记不隐藏也不重排（prd.md）。
         const kindRank = (r: Recommendation): number => (r.matchKind === 'full' ? 0 : 1);
         const expiryRank = (r: Recommendation): number => {
           const days: number[] = [];
           for (const m of r.matches) {
-            if (m.hasStock && m.expiringInDays !== null && m.expiringInDays >= 0) {
+            if (m.hasStock && m.expiringInDays !== null) {
               days.push(m.expiringInDays);
             }
           }
@@ -602,6 +619,12 @@ export function createMockApi() {
         const alreadyUndone = state.events.some((e) => e.reversesEventId === eventId);
         if (event.status === 'undone' || alreadyUndone) {
           throw new ApiRequestError('conflict', '这条记录已经撤销过了', 409);
+        }
+        for (const entry of event.items) {
+          const target = state.items.find((item) => item.id === entry.inventoryItemId);
+          if (!target || target.unit !== entry.unit) {
+            throw new ApiRequestError('conflict', '库存商品或单位已变化，请核对并更正库存单位后再撤销', 409);
+          }
         }
         // 加回实际数量；只翻转原事件状态，保留原明细并另写撤销事件。
         const now = new Date().toISOString();

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { AppShell } from '../../components/AppShell';
 import { EmptyState } from '../../components/EmptyState';
@@ -10,6 +10,7 @@ import { useRecipeDetail } from '../../hooks/useRecipeDetail';
 import { ApiRequestError, errorMessage } from '../../lib';
 import { recipeDetailPath } from '../../routes';
 import type { ConsumptionInput } from '../../../shared/types';
+import { allocateConsumption, invalidQuantity, type DraftRow } from './consume-utils';
 import type { InventoryItem, Recipe } from '../../../shared/types';
 
 /**
@@ -19,28 +20,6 @@ import type { InventoryItem, Recipe } from '../../../shared/types';
  * - 可调整数量、「用完」（该件商品当前全部库存）、补充菜谱外的库存项。
  * - 一次确认提交全部行；确认前不产生任何写入；取消则原样返回。
  */
-
-type DraftRow = {
-  /** 库存商品 id，即行的稳定 key。 */
-  itemId: string;
-  item: InventoryItem;
-  /** 菜谱同单位时预填的数量；不同单位或未标注 → `null`（不换算、不猜）。 */
-  prefilled: number | null;
-  /** 是否在菜谱之内（false = 用户手动补充的菜谱外库存项）。 */
-  fromRecipe: boolean;
-};
-
-/** 行的可见文案：库存量 + （异单位时的）菜谱用量参考。 */
-function rowMeta(row: DraftRow, recipe: Recipe): string {
-  const meta = `库存 ${row.item.quantity} ${row.item.unit}`;
-  if (row.fromRecipe) {
-    const source = recipe.ingredients.find((ing) => ing.ingredientId === row.item.ingredientId);
-    if (source && source.sourceQuantity !== null && source.sourceUnit !== null) {
-      return `${meta} · 菜谱用量：${source.sourceQuantity} ${source.sourceUnit}`;
-    }
-  }
-  return meta;
-}
 
 export function ConsumeConfirmScreen({ recipeId }: { recipeId: string }) {
   const navigate = useNavigate();
@@ -58,38 +37,30 @@ export function ConsumeConfirmScreen({ recipeId }: { recipeId: string }) {
   const [extraPick, setExtraPick] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const ready = detail.isSuccess && inventory.isSuccess;
+  const active = useRef(true);
+  const routeIntent = useRef(recipeId);
+  useLayoutEffect(() => {
+    active.current = true;
+    routeIntent.current = recipeId;
+    return () => {
+      active.current = false;
+    };
+  }, [recipeId]);
+  const [result, setResult] = useState<string[] | null>(null);
+  const ready = detail.isSuccess && inventory.isSuccess && inventory.isFetchedAfterMount && !inventory.isFetching;
   const recipe: Recipe | undefined = detail.data;
   const items: InventoryItem[] | undefined = inventory.data;
 
   if (ready && rows === null && recipe && items) {
-    // 同一食材匹配多件库存时，预填只给第一件，避免重复预填多扣。
-    const prefilledIngredientIds = new Set<string>();
-    const initial: DraftRow[] = [];
-    for (const recipeIngredient of recipe.ingredients) {
-      if (recipeIngredient.ingredientId === null) continue;
-      const item = items.find(
-        (candidate) =>
-          candidate.ingredientId === recipeIngredient.ingredientId && candidate.quantity > 0,
-      );
-      if (!item) continue;
-      const sameUnit =
-        recipeIngredient.sourceUnit === item.unit && recipeIngredient.sourceQuantity !== null;
-      if (sameUnit) prefilledIngredientIds.add(recipeIngredient.ingredientId);
-      initial.push({
-        itemId: item.id,
-        item,
-        prefilled: sameUnit ? recipeIngredient.sourceQuantity : null,
-        fromRecipe: true,
-      });
-    }
+    const initial = allocateConsumption(recipe, items).rows;
     setRows(initial);
     setQuantities(
       Object.fromEntries(initial.map((row) => [row.itemId, row.prefilled])),
     );
   }
 
-  const draftRows: DraftRow[] = rows ?? [];
+  const draftRows = (rows ?? []).map((row) => ({ ...row, item: items?.find((item) => item.id === row.itemId) }));
+  const invalid = draftRows.some((row) => !row.item || row.item.unit !== row.expectedUnit || invalidQuantity(quantities[row.itemId] ?? null, row.item.quantity));
   const availableExtra = (items ?? []).filter(
     (item) => item.quantity > 0 && !draftRows.some((row) => row.itemId === item.id),
   );
@@ -147,13 +118,13 @@ export function ConsumeConfirmScreen({ recipeId }: { recipeId: string }) {
   }
 
   async function onConfirm(): Promise<void> {
-    if (confirm.isPending || !recipe) return;
+    if (confirm.isPending || !recipe || invalid) return;
     setSubmitError(null);
 
     const entries = draftRows.flatMap((row) => {
       const quantity = quantities[row.itemId] ?? null;
       if (quantity === null || quantity <= 0) return [];
-      return [{ inventoryItemId: row.itemId, quantity, unit: row.item.unit }];
+      return [{ inventoryItemId: row.itemId, quantity, unit: row.expectedUnit }];
     });
     if (entries.length === 0) {
       setSubmitError('请先填写至少一项要扣的数量；留空的行不会提交。');
@@ -167,9 +138,15 @@ export function ConsumeConfirmScreen({ recipeId }: { recipeId: string }) {
       items: entries,
     };
     try {
-      await confirm.mutateAsync(input);
-      void navigate(recipeDetailPath(recipe.id), { replace: true });
+      const event = await confirm.mutateAsync(input);
+      if (!active.current || routeIntent.current !== recipeId) return;
+      setResult(entries.map((entry) => {
+        const actual = event.items.find((item) => item.inventoryItemId === entry.inventoryItemId)?.quantity ?? 0;
+        const name = items?.find((item) => item.id === entry.inventoryItemId)?.displayName ?? entry.inventoryItemId;
+        return `${name}：请求 ${entry.quantity} ${entry.unit}，实际扣减 ${actual} ${entry.unit}${actual < entry.quantity ? '（库存变化，少扣或未扣，请核对）' : ''}`;
+      }));
     } catch (error) {
+      if (!active.current || routeIntent.current !== recipeId) return;
       setSubmitError(
         error instanceof ApiRequestError && error.status === 409
           ? errorMessage(error)
@@ -178,22 +155,34 @@ export function ConsumeConfirmScreen({ recipeId }: { recipeId: string }) {
     }
   }
 
+  if (result) return (
+    <AppShell title="扣减结果" back>
+      <section role="status"><h2>已记录实际扣减</h2>{result.map((line) => <p key={line}>{line}</p>)}</section>
+      <button type="button" className="h-touch" onClick={() => { void navigate(recipeDetailPath(recipe.id), { replace: true }); }}>返回菜谱</button>
+    </AppShell>
+  );
+
   return (
     <AppShell title={recipe.source.title} subtitle="核对无误后才扣库存" back>
       <section aria-label="扣减清单" className="rounded-card border border-border bg-surface p-4">
         <h2 className="text-[15px] font-semibold text-ink">本次要用到的库存</h2>
+        <p>同单位需求已合并，按到期日分配；不同单位或未知数量仅供参考，请逐项核对。</p>
+        {recipe.ingredients.map((ing, index) => <p key={index}>菜谱参考：{ing.rawText} {ing.sourceQuantity} {ing.sourceUnit}</p>)}
+        {allocateConsumption(recipe, items).shortages.map((demand, index) => <p role="status" key={index}>库存不足：尚缺 {demand.quantity} {demand.unit}，请核对需求。</p>)}
+        <button type="button" className="h-touch" onClick={() => { void inventory.refetch(); }}>刷新库存</button>
+        {invalid ? <p role="alert">库存或单位已变化，或数量超出范围；请修改数量、清空跳过，单位变化请点「按当前单位核对」。</p> : null}
         {draftRows.length === 0 ? (
           <p className="mt-2 text-[14px] text-ink-muted">
             菜谱食材没有匹配到库存，可在下方手动添加要扣的商品。
           </p>
         ) : (
           <ul className="mt-1 flex flex-col">
-            {draftRows.map((row) => (
+            {draftRows.map((row) => row.item ? (
               <li key={row.itemId} className="border-b border-border-subtle py-3 last:border-b-0">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-[15px] font-medium text-ink">{row.item.displayName}</p>
-                    <p className="mt-[2px] text-[13px] text-ink-muted">{rowMeta(row, recipe)}</p>
+                    <p className="mt-[2px] text-[13px] text-ink-muted">库存 {row.item.quantity} {row.item.unit} · 到期 {row.item.expiryDate ?? '未填'}</p>
                   </div>
                   <button
                     type="button"
@@ -203,6 +192,10 @@ export function ConsumeConfirmScreen({ recipeId }: { recipeId: string }) {
                     用完
                   </button>
                 </div>
+                {row.expectedUnit !== row.item.unit ? <button type="button" className="min-h-touch" onClick={() => {
+                  setRows((prev) => prev?.map((entry) => entry.itemId === row.itemId ? { ...entry, expectedUnit: row.item?.unit ?? entry.expectedUnit } : entry) ?? null);
+                  setQuantity(row.itemId, null);
+                }}>按当前单位核对（清空原数量）</button> : null}
                 {!row.fromRecipe ? (
                   <p className="mt-[2px] text-[12px] text-ink-faint">菜谱外手动添加</p>
                 ) : null}
@@ -215,7 +208,7 @@ export function ConsumeConfirmScreen({ recipeId }: { recipeId: string }) {
                   />
                 </div>
               </li>
-            ))}
+            ) : <li key={row.itemId}>商品已移除或归零，请取消重新核对。</li>)}
           </ul>
         )}
 
@@ -242,7 +235,7 @@ export function ConsumeConfirmScreen({ recipeId }: { recipeId: string }) {
                 if (!item) return;
                 setRows((prev) => [
                   ...(prev ?? []),
-                  { itemId: item.id, item, prefilled: null, fromRecipe: false },
+                  { itemId: item.id, expectedUnit: item.unit, prefilled: null, fromRecipe: false },
                 ]);
                 setQuantities((prev) => ({ ...prev, [item.id]: null }));
                 setExtraPick('');
@@ -264,7 +257,7 @@ export function ConsumeConfirmScreen({ recipeId }: { recipeId: string }) {
       <div className="mt-4 mb-2 flex flex-col gap-2">
         <button
           type="button"
-          disabled={confirm.isPending}
+          disabled={confirm.isPending || invalid || inventory.isFetching}
           onClick={() => { void onConfirm(); }}
           className="h-touch-lg rounded-control bg-brand text-[16px] font-semibold text-ink-inverse disabled:opacity-60"
         >

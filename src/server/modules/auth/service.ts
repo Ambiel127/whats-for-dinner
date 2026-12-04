@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Db } from '../../db/connection.js';
 import type { Env } from '../../env.js';
-import { UnauthorizedError, ValidationError } from '../../http/errors.js';
+import { RateLimitedError, UnauthorizedError, ValidationError } from '../../http/errors.js';
 import * as repo from './repository.js';
 
 /**
@@ -58,15 +58,34 @@ export function verifyCredentials(deps: AuthDeps, username: string, password: st
   return userOk && passOk;
 }
 
+const failedLogins = new WeakMap<Db, number[]>();
+const LOGIN_WINDOW_MS = 600000;
+const LOGIN_FAILURE_LIMIT = 10;
+
 export function login(
   deps: AuthDeps,
   input: { username: string; password: string },
 ): { token: string; session: SessionView } {
+  // 同步检查和记账，HTTP 并发不能在二者之间插入。
+  const timestamp = deps.now().getTime();
+  const failures = (failedLogins.get(deps.db) ?? []).filter(
+    (time) => time + LOGIN_WINDOW_MS > timestamp,
+  );
+  failedLogins.set(deps.db, failures);
+  const oldest = failures[0];
+  if (failures.length >= LOGIN_FAILURE_LIMIT && oldest !== undefined) {
+    throw new RateLimitedError(
+      '登录尝试过多，请稍后重试',
+      Math.max(1, Math.ceil((oldest + LOGIN_WINDOW_MS - timestamp) / 1000)),
+    );
+  }
   if (!verifyCredentials(deps, input.username, input.password)) {
+    failures.push(timestamp);
     // 不区分「用户名错」和「密码错」，也不回显提交的内容。
     throw new UnauthorizedError('用户名或密码不正确');
   }
 
+  failedLogins.delete(deps.db);
   const token = randomBytes(32).toString('base64url');
   const now = deps.now();
   const nowIso = now.toISOString();

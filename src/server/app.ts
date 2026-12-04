@@ -10,6 +10,7 @@ import { HealthResponseSchema } from '../shared/schemas.js';
 import { openDatabase, databasePath, type Db } from './db/connection.js';
 import { getMigrationVersion, migrate } from './db/migrate.js';
 import { createAuthPlugin } from './http/auth-plugin.js';
+import { NotFoundError } from './http/errors.js';
 import { errorHandler } from './http/error-handler.js';
 import { registerAuthRoutes } from './modules/auth/routes.js';
 import { registerConsumptionRoutes } from './modules/consumption/routes.js';
@@ -85,7 +86,7 @@ export async function buildApp(options: BuildOptions): Promise<BuiltApp> {
 
   app.setErrorHandler(errorHandler);
 
-  // 直接挂在根实例上。用 `app.register(...)` 会把 onRequest 钩子限制在该
+  // 直接挂在根实例上。用 `app.register(...)` 会把 preHandler 钩子限制在该
   // 插件的封装上下文里，对之后注册在根上的路由不生效。
   createAuthPlugin(authDeps, { secureCookie: prod, ttlSeconds: authTtlSeconds })(app);
   registerAuthRoutes(app, {
@@ -122,6 +123,10 @@ export async function buildApp(options: BuildOptions): Promise<BuiltApp> {
       uptimeSeconds: Math.round(process.uptime()),
     });
   });
+
+  // API catch-all 参与匹配路由鉴权，编码路径也不能落到 SPA。
+  app.all('/api', () => { throw new NotFoundError('route'); });
+  app.all('/api/*', () => { throw new NotFoundError('route'); });
 
   const webDistDir = env.WEB_DIST_DIR ?? (prod ? resolve('dist/web') : null);
   // `@fastify/static` 要求绝对路径；环境变量里给相对路径是常见错误。

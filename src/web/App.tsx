@@ -22,7 +22,7 @@ import {
 } from './routes';
 
 /**
- * `staleTime: 0` + 读操作 `retry: 1` 是项目级默认（`design.md` §4.4）：
+ * `staleTime: 0` + 读操作显式重试 是项目级默认（`design.md` §4.4）：
  * 缓存的库存数字会直接产生错误推荐。
  *
  * `refetchInterval: false` 是硬约束，不是默认值：后台轮询会延长会话，
@@ -33,13 +33,16 @@ export function createQueryClient(): QueryClient {
     defaultOptions: {
       queries: {
         staleTime: 0,
-        retry: 1,
+        retry: false,
+        networkMode: 'always',
         refetchInterval: false,
         refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
       },
       mutations: {
-        // 变更绝不自动重试：重试的扣减会扣两次。
+        // 变更绝不自动重试或在离线恢复后排队重放。
         retry: false,
+        networkMode: 'always',
       },
     },
   });
@@ -55,7 +58,7 @@ function RecipeDetailRoute() {
 
 function ConsumeConfirmRoute() {
   const { id } = useParams();
-  return id ? <ConsumeConfirmScreen recipeId={id} /> : <Navigate to={ROUTES.home} replace />;
+  return id ? <ConsumeConfirmScreen key={id} recipeId={id} /> : <Navigate to={ROUTES.home} replace />;
 }
 
 function InventoryEditRoute() {
@@ -67,15 +70,54 @@ function InventoryEditRoute() {
   );
 }
 
+function SessionNotice({
+  title,
+  detail,
+  action,
+}: {
+  title: string;
+  detail: string;
+  action?: { label: string; run: () => void };
+}) {
+  return (
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-canvas px-5 text-center">
+      <h1 className="text-[18px] font-semibold text-ink">{title}</h1>
+      <p role={action ? 'alert' : 'status'} className="text-[14px] text-ink-muted">{detail}</p>
+      {action ? (
+        <button type="button" onClick={action.run} className="h-touch-lg rounded-control bg-brand px-5 text-ink-inverse">
+          {action.label}
+        </button>
+      ) : null}
+    </main>
+  );
+}
+
 export function RequireSession({ children }: { children: ReactNode }) {
-  const { status } = useSession();
+  const { status, error, retrySession, logout } = useSession();
   const location = useLocation();
 
   if (status === 'unknown') {
+    return <SessionNotice title="正在检查登录状态…" detail="请稍候" />;
+  }
+  if (status === 'error') {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-canvas text-[14px] text-ink-muted">
-        正在检查登录状态…
-      </div>
+      <SessionNotice
+        title="暂时无法确认登录状态"
+        detail={error ?? '请检查网络后重试'}
+        action={{ label: '重试', run: () => void retrySession() }}
+      />
+    );
+  }
+  if (status === 'loggingOut') {
+    return <SessionNotice title="正在退出登录…" detail="此页面已锁定，正在确认服务端状态" />;
+  }
+  if (status === 'locallyLocked') {
+    return (
+      <SessionNotice
+        title="本页已锁定"
+        detail={error ?? '尚未确认服务端退出，请重试'}
+        action={{ label: '重试退出', run: () => void logout() }}
+      />
     );
   }
   if (status === 'anonymous') {
@@ -85,8 +127,18 @@ export function RequireSession({ children }: { children: ReactNode }) {
 }
 
 export function AnonymousOnly({ children }: { children: ReactNode }) {
-  const { status } = useSession();
+  const { status, error, logout } = useSession();
   if (status === 'authenticated') return <Navigate to={ROUTES.home} replace />;
+  if (status === 'loggingOut') return <SessionNotice title="正在退出登录…" detail="请稍候" />;
+  if (status === 'locallyLocked') {
+    return (
+      <SessionNotice
+        title="本页已锁定"
+        detail={error ?? '尚未确认服务端退出，请重试'}
+        action={{ label: '重试退出', run: () => void logout() }}
+      />
+    );
+  }
   return <>{children}</>;
 }
 

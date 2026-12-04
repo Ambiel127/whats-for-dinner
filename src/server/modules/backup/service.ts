@@ -1,7 +1,8 @@
 import { readdirSync } from 'node:fs';
 import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openReadOnly, type Db } from '../../db/connection.js';
+import { type Db } from '../../db/connection.js';
+import { verifyApplicationBackup } from '../../db/validate.js';
 
 /**
  * SQLite 一致性备份。
@@ -61,19 +62,7 @@ function listBackupsSync(backupDir: string): string[] {
 
 /** 在只读连接上校验完整性；任何异常都视为「备份不可用」。 */
 export function verifyBackupFile(file: string): { ok: boolean; detail: string } {
-  let db: Db | null = null;
-  try {
-    db = openReadOnly(file);
-    const row = db.prepare('PRAGMA integrity_check').get() as
-      | { integrity_check: string }
-      | undefined;
-    const detail = row?.integrity_check ?? 'unknown';
-    return { ok: detail === 'ok', detail };
-  } catch (err) {
-    return { ok: false, detail: err instanceof Error ? err.message : String(err) };
-  } finally {
-    db?.close();
-  }
+  return verifyApplicationBackup(file);
 }
 
 export async function runBackup(deps: BackupDeps): Promise<string> {

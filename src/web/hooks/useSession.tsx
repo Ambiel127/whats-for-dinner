@@ -1,98 +1,149 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  advanceSessionGeneration,
+  errorMessage,
+  getSessionGeneration,
+  isCurrentSessionGeneration,
+} from '../lib/client';
 import { api, setUnauthorizedListener } from '../lib';
+import type { SessionResponse } from '../../shared/types';
+import type { QueryClient } from '@tanstack/react-query';
 
-/**
- * 会话状态是全局的唯一一件事（`.trellis/spec/frontend/state-management.md`）。
- *
- * 关键约束：
- * - cookie 是 `HttpOnly`，JS 读不到，因此这里只知道「上次请求是否成功」。
- * - 7 天滑动空闲过期只由**用户主动操作**延长；这里不设置任何
- *   `refetchInterval` 或 keep-alive 心跳。
- * - 任何请求 401 → 翻转为 `anonymous`，路由回到登录页。
- */
+export type SessionStatus =
+  | 'unknown'
+  | 'error'
+  | 'authenticated'
+  | 'anonymous'
+  | 'loggingOut'
+  | 'locallyLocked';
 
-export type SessionState =
-  | { status: 'unknown'; username: null }
-  | { status: 'authenticated'; username: string }
-  | { status: 'anonymous'; username: null };
+export type SessionState = {
+  status: SessionStatus;
+  username: string | null;
+};
 
 type SessionContextValue = SessionState & {
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
-  /** 登录失败时展示的原因；成功后清空。 */
+  retrySession: () => Promise<void>;
   error: string | null;
 };
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
+async function clearSensitiveQueries(queryClient: QueryClient): Promise<void> {
+  await queryClient.cancelQueries();
+  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'session' });
+}
+
+function sessionUser(data: SessionResponse | undefined): string | null {
+  return data?.status === 'authenticated' ? (data.username ?? '') : null;
+}
+
 export function SessionProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  const [status, setStatus] = useState<SessionStatus>('unknown');
+  const [lookupEnabled, setLookupEnabled] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const sessionQuery = useQuery({
     queryKey: ['session'],
-    queryFn: () => api.auth.session(),
-    // 不轮询：轮询会违反「只有用户主动操作才续期」的规则。
+    queryFn: async ({ signal }) => {
+      const generation = getSessionGeneration();
+      try {
+        const response = await api.auth.session(signal);
+        if (!isCurrentSessionGeneration(generation)) return response;
+        setError(null);
+        setStatus(response.status === 'authenticated' ? 'authenticated' : 'anonymous');
+        return response;
+      } catch (err) {
+        if (isCurrentSessionGeneration(generation)) {
+          setError('无法检查登录状态，请检查网络后重试');
+          setStatus('error');
+        }
+        throw err;
+      }
+    },
+    enabled: lookupEnabled,
     staleTime: 0,
-    retry: 1,
+    retry: false,
+    networkMode: 'always',
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchInterval: false,
   });
 
-  // 401 时立刻把界面切回登录态，而不是等下一次挂载查询。
   useEffect(() => {
-    setUnauthorizedListener(() => {
+    setUnauthorizedListener((requestGeneration) => {
+      if (!isCurrentSessionGeneration(requestGeneration)) return;
+      advanceSessionGeneration();
+      setLookupEnabled(false);
+      setError(null);
+      setStatus('anonymous');
       queryClient.setQueryData(['session'], {
         status: 'anonymous' as const,
         username: null,
         expiresAt: null,
       });
+      void clearSensitiveQueries(queryClient);
     });
     return () => setUnauthorizedListener(null);
   }, [queryClient]);
 
-  const value = useMemo<SessionContextValue>(() => {
-    const data = sessionQuery.data;
-    const base: SessionState = !data
-      ? { status: 'unknown', username: null }
-      : data.status === 'authenticated'
-        ? { status: 'authenticated', username: data.username ?? '' }
-        : { status: 'anonymous', username: null };
-    return {
-      ...base,
+  const value = useMemo<SessionContextValue>(
+    () => ({
+      status,
+      username: status === 'authenticated' ? sessionUser(sessionQuery.data) : null,
       error,
       login: async (username, password) => {
+        const generation = advanceSessionGeneration();
+        setLookupEnabled(false);
+        setStatus('unknown');
         setError(null);
+        await clearSensitiveQueries(queryClient);
         try {
-          await api.auth.login({ username, password });
+          const response = await api.auth.login({ username, password });
+          if (!isCurrentSessionGeneration(generation)) return;
+          queryClient.setQueryData(['session'], response);
+          setStatus(response.status === 'authenticated' ? 'authenticated' : 'anonymous');
         } catch (err) {
-          const message = err instanceof Error ? err.message : '登录失败，请重试';
-          setError(message);
+          if (isCurrentSessionGeneration(generation)) {
+            setError(errorMessage(err));
+            setStatus('anonymous');
+          }
           throw err;
         }
-        // 登录成功后重新读会话，并让所有依赖会话的查询重新取数。
-        await queryClient.invalidateQueries();
       },
       logout: async () => {
+        const generation = advanceSessionGeneration();
+        setLookupEnabled(false);
+        setStatus('loggingOut');
         setError(null);
-        // 先服务端登出；失败也继续本地登出，避免用户卡在「看起来已退出但 cookie 还在」。
+        await clearSensitiveQueries(queryClient);
         try {
-          await api.auth.logout();
+          const response = await api.auth.logout();
+          if (!isCurrentSessionGeneration(generation)) return;
+          queryClient.setQueryData(['session'], response);
+          setStatus('anonymous');
         } catch {
-          // 忽略：本地状态必须翻转。
+          // A 401 already advances the generation and confirms this browser is
+          // anonymous. Other failures lock this page without claiming the cookie
+          // was revoked; the user can explicitly retry the logout request.
+          if (!isCurrentSessionGeneration(generation)) return;
+          setError('退出失败，本页已锁定，尚未确认服务端退出，请重试');
+          setStatus('locallyLocked');
         }
-        // 不能用 queryClient.clear()：它会把仍挂载着的 session 查询从
-        // 缓存中移除，之后没有活跃观察者，UI 不会重渲染并跳回登录页。
-        // 直接写入 anonymous 再让其余查询失效。
-        queryClient.setQueryData(['session'], {
-          status: 'anonymous' as const,
-          username: null,
-          expiresAt: null,
-        });
-        // 让其余依赖会话的查询（库存/推荐）重新取数。
-        await queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'session' });
       },
-    };
-  }, [sessionQuery.data, error, queryClient]);
+      retrySession: async () => {
+        advanceSessionGeneration();
+        setError(null);
+        setStatus('unknown');
+        await sessionQuery.refetch();
+      },
+    }),
+    [error, queryClient, sessionQuery, status],
+  );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

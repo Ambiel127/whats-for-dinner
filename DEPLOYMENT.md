@@ -249,3 +249,44 @@ git diff --check
 Linux 假命令测试只使用临时 base、PATH 假 git/docker/curl，不连生产，不读真实 env；真实 `flock` 验证并发。需要 Python 3、Node 22、Bash、tar/diff/flock/coreutils。嵌入备份 JS 的碰撞控制流会用 Node 和模块/时间 stub 执行；不声称这验证了生产旧模块实际 VACUUM 或数据库恢复。Windows 可用 WSL Ubuntu：`WFD_TEST_NODE=node.exe bash scripts/deploy.test.sh`（Linux runner 直接使用 node）。
 
 首次真实流水线另核对：Actions URL/SHA、远端 tag/revision/容器身份、先备份再 stop/rm/up 的日志、Caddy ID 和原卷、首页/health/401、数据库完整性/关键表及事件计数/schema 未被重置。不为凑 3 个版本在生产制造 4 次停机；三版本、失败、并发用隔离自动测试验证。
+
+## 新版离线恢复工具（F04/F05/F07/F22）
+
+以下是操作规程，不表示已经授权/执行生产恢复。工具随**新版**镜像交付：
+`node /app/scripts/restore.mjs`（同 `npm run backup:restore -- ...`）。
+旧镜像可能没有此入口；本地开发先执行 `npm run build:server`。
+`--list` 与 `--check <file>` 不更改备份，仅在系统临时目录做一致性快照，
+校验版本对应结构并前向演练到当前版本。仅接受完整应用迁移1–6，拒绝空库、
+损坏库、未来版本、伪造/断续迁移、缺失结构或坏外键；零业务行允许。
+
+恢复前必须停止所有 app/SQLite 写者及备份调度，确保源为已完成、不再被改写的
+备份；不能与定时备份或部署并行。`--force` 只是覆盖确认，**不检测或证明停机**。
+卷内 `.restore.lock` 只协调遵守协议的新工具。遗留锁必须人工确认没有恢复进程后
+处理，工具绝不自动抢锁。不同容器内的路径别名仍共享同一卷内锁。
+
+使用已经确认的**同版本镜像 ID**、现有目标卷和备份卷，不猜测生产卷名：
+
+```bash
+# 先在隔离临时目标卷演练；下面变量必须由操作人核对，非可直接执行的部署命令。
+# 完全停止写者/备份调度后，再用一次性容器独占目标卷：
+docker run --rm --network none --entrypoint node \
+  -v "$TARGET_VOLUME:/data" -v "$BACKUP_VOLUME:/backups:ro" \
+  "$SAME_VERSION_IMAGE_ID" /app/scripts/restore.mjs --check /backups/app-CHOSEN.db
+# 空目标不用force；任何已有内容默认拒绝。明确离线覆盖才带force：
+docker run --rm --network none --entrypoint node \
+  -v "$TARGET_VOLUME:/data" -v "$BACKUP_VOLUME:/backups:ro" \
+  "$SAME_VERSION_IMAGE_ID" /app/scripts/restore.mjs \
+  --from /backups/app-CHOSEN.db --to /data --force
+```
+
+工具先用 SQLite 一致性快照（含已提交 WAL）到独占 UUID 暂存文件，验证旧版本
+结构后只迁移暂存文件；原备份不迁移。覆盖前将原目标的一致性快照保存为
+`app.db.pre-restore-<UUID>` 并验证，成功之前不删除旧侧文件。只有 WAL/SHM 而无
+主库时拒绝，不猜测可丢弃。失败保留旧快照与 `.restore-failed-<UUID>.txt`（如已
+产生保全产物/进入替换），仅清理本次暂存和自身锁。没有自动热回滚保证。
+
+成功后先用 `--check /data/app.db` 验证，再启动同版本 app，验证健康、登录及
+库存/历史后恢复备份调度。保全副本不要立刻删除。失败后保持 app 停止，按诊断
+定位保全副本；先对副本 `--check`，必要时以该副本作为 `--from` 离线恢复到同卷
+或隔离新卷（现有坏目标不能完成保全时，保留整个原目录供排查，使用隔离新卷），
+不能直接复制活主库/WAL。恢复工具和镜像回退不能替代 schema 兼容性检查。

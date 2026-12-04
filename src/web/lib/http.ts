@@ -12,7 +12,12 @@ import {
   RecommendResponseSchema,
   SessionResponseSchema,
 } from '../../shared/schemas';
-import { ApiRequestError, notifyUnauthorized, type ApiClient } from './client';
+import {
+  ApiRequestError,
+  getSessionGeneration,
+  notifyUnauthorized,
+  type ApiClient,
+} from './client';
 
 /**
  * 同源 JSON 实现。
@@ -37,6 +42,7 @@ async function fetchPayload(
   const headers =
     typeof init?.body === 'string' ? { 'content-type': 'application/json' } : undefined;
 
+  const requestGeneration = getSessionGeneration();
   let response: Response;
   try {
     response = await fetch(path, {
@@ -44,9 +50,14 @@ async function fetchPayload(
       ...init,
       ...(headers === undefined ? {} : { headers }),
     });
-  } catch {
+  } catch (error: unknown) {
+    if (init?.signal?.aborted) throw error;
     // 网络层失败：不是后端的错误信封，给一句可行动的话。
     throw new ApiRequestError('network_error', '网络连接失败，请检查网络后重试', 0);
+  }
+
+  if (response.status === 401 && path !== '/api/auth/login') {
+    notifyUnauthorized(requestGeneration);
   }
 
   const text = await response.text();
@@ -66,9 +77,6 @@ async function fetchPayload(
   }
 
   if (!response.ok) {
-    // 401 统一信号：会话层据此切回登录页。
-    if (response.status === 401) notifyUnauthorized();
-
     const parsed = ApiErrorSchema.safeParse(payload);
     if (parsed.success) {
       const { code, message, details } = parsed.data.error;
@@ -107,11 +115,11 @@ export const httpApi = {
         body: JSON.stringify(input),
       }),
     logout: () => request('/api/auth/logout', SessionResponseSchema, { method: 'POST' }),
-    session: () => request('/api/auth/session', SessionResponseSchema),
+    session: (signal?: AbortSignal) => request('/api/auth/session', SessionResponseSchema, { signal }),
   },
 
   ingredients: {
-    list: () => request('/api/ingredients', z.array(IngredientSchema)),
+    list: (signal?: AbortSignal) => request('/api/ingredients', z.array(IngredientSchema), { signal }),
     create: (input) =>
       request('/api/ingredients', IngredientSchema, {
         method: 'POST',
@@ -126,8 +134,8 @@ export const httpApi = {
   },
 
   inventory: {
-    list: async () => {
-      const body = await request('/api/inventory', InventoryListResponseSchema);
+    list: async (signal?: AbortSignal) => {
+      const body = await request('/api/inventory', InventoryListResponseSchema, { signal });
       return InventoryItemListSchema.parse(body.items);
     },
     create: (input) =>
@@ -144,9 +152,9 @@ export const httpApi = {
   },
 
   recipe: {
-    list: () => request('/api/recipes', z.array(RecipeSchema)),
+    list: (signal?: AbortSignal) => request('/api/recipes', z.array(RecipeSchema), { signal }),
 
-    get: (id) => request(`/api/recipes/${encodeURIComponent(id)}`, RecipeSchema),
+    get: (id, signal?: AbortSignal) => request(`/api/recipes/${encodeURIComponent(id)}`, RecipeSchema, { signal }),
 
     create: (input) =>
       request('/api/recipes', RecipeSchema, {
@@ -160,12 +168,12 @@ export const httpApi = {
         body: JSON.stringify(input),
       }),
 
-    recommend: async (input) => {
+    recommend: async (input, signal?: AbortSignal) => {
       // `ingredientIds` 在 URL 里是重复参数，与服务端 `RecommendQuerySchema`
       // 的归一化对应；空数组时一个参数都不带。
       const params = new URLSearchParams({ mode: input.mode });
       for (const id of input.ingredientIds) params.append('ingredientIds', id);
-      return request(`/api/recommend?${params.toString()}`, RecommendResponseSchema);
+      return request(`/api/recommend?${params.toString()}`, RecommendResponseSchema, { signal });
     },
   },
 
@@ -179,8 +187,8 @@ export const httpApi = {
       request(`/api/consumption/${encodeURIComponent(eventId)}/undo`, ConsumptionEventSchema, {
         method: 'POST',
       }),
-    history: async () => {
-      const body = await request('/api/consumption/history', ConsumptionHistoryResponseSchema);
+    history: async (signal?: AbortSignal) => {
+      const body = await request('/api/consumption/history', ConsumptionHistoryResponseSchema, { signal });
       return body.events;
     },
   },

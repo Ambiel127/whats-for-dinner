@@ -1,4 +1,4 @@
-import { AppError, type ErrorCode } from './errors.js';
+import { AppError, RateLimitedError, type ErrorCode } from './errors.js';
 
 /**
  * 唯一的错误 → 响应信封映射点。领域代码只管抛出 `AppError`，
@@ -19,6 +19,7 @@ type MinimalRequest = {
 };
 
 type MinimalReply = {
+  header?: (name: string, value: string) => unknown;
   status: (code: number) => { send: (payload: unknown) => unknown };
 };
 
@@ -79,6 +80,9 @@ export function errorHandler(
   reply: MinimalReply,
 ): unknown {
   const { status, body } = toErrorEnvelope(err);
+  if (err instanceof RateLimitedError && err.retryAfterSeconds !== undefined) {
+    reply.header?.('Retry-After', String(err.retryAfterSeconds));
+  }
   // 4xx 是预期结果，不打 error 级别，避免淹没真实故障。
   const expected = err instanceof AppError || (status >= 400 && status < 500);
   if (expected) {
